@@ -1,0 +1,706 @@
+(() => {
+  const FULL_MS = 30000; // clicking ▶ afterwards plays the whole 30s preview
+  const SOLO_YEARS = "all"; // years that show one card at a time while listening: "all", or e.g. new Set([2010, 2011])
+  const SONGY = () => S.mode === "songs" || S.mode === "save"; // both use the 10 most streamed songs per year
+  const YRS = () => (SONGY() && AOS.songYears && AOS.songYears.length ? AOS.songYears : AOS.years); // years of the current game mode
+  const L = (y) => (AOS.label ? AOS.label(y) : y); // song-mode years are stored as 10000 + year
+  const isSolo = (y) => SOLO_YEARS === "all" || SOLO_YEARS.has(y);
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = {
+    get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+
+  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.8), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: store.get("aos-mode", "anime"), plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
+    clipMs: store.get("aos-clip", 10000), countdown: store.get("aos-countdown", true), calm: store.get("aos-calm", false), paused: false, info: null };
+  if (!S.voter) { S.voter = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set("aos-voter", S.voter); } // one vote per year per browser; voting again changes it
+  const SAVE = () => S.mode === "save";
+  // settings: clipMs = how long each opening plays on the first listen; countdown = 3-2-1 before it starts; calm = fewer animations
+  const plainAudio = new Audio();
+  plainAudio.preload = "auto";
+  let audio = plainAudio;
+  // songs with a "gain" in songs.js play through a second player wired into Web Audio, which can go louder than 100%
+  let boost = null;
+  function boostAudio(gain) {
+    try {
+      if (!boost) {
+        const el = new Audio(); el.preload = "auto"; el.crossOrigin = "anonymous"; // needs CORS; iTunes and Deezer previews allow it
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const g = ctx.createGain(); ctx.createMediaElementSource(el).connect(g); g.connect(ctx.destination);
+        boost = { el, ctx, g };
+      }
+      boost.g.gain.value = gain; if (boost.ctx.state === "suspended") boost.ctx.resume();
+      return boost.el;
+    } catch { return plainAudio; }
+  }
+  // Loudness levelling. Each 30s preview is downloaded once and measured (average loudness of its non-quiet parts);
+  // playback then applies gain = TARGET / measured, so loud masters are turned down and quiet ones up.
+  // TARGET is set a bit under typical YouTube loudness so YouTube clips no longer sound quieter than the rest.
+  const LOUD_TARGET = 0.17;
+  const loudCache = store.get("aos-loud", {});
+  let decodeCtx = null;
+  async function measureLoudness(song) {
+    if (!song.preview || song.norm || /youtube/.test(song.preview)) return;
+    if (loudCache[song.id]) { song.norm = loudCache[song.id]; return; }
+    try {
+      const buf = await (await fetch(song.preview, { signal: AbortSignal.timeout(20000) })).arrayBuffer(); // works only if the host allows it (iTunes/Deezer do)
+      decodeCtx ||= new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
+      const ab = await decodeCtx.decodeAudioData(buf);
+      const ch = [...Array(ab.numberOfChannels)].map((_, i) => ab.getChannelData(i)), blk = Math.floor(ab.sampleRate * 0.4), rms = [];
+      for (let i = 0; i + blk <= ch[0].length; i += blk) { let sum = 0, n = 0; for (const c of ch) for (let j = i; j < i + blk; j += 4) { sum += c[j] * c[j]; n++; } rms.push(Math.sqrt(sum / n)); }
+      const loud = rms.filter((r) => r > 0.02); // ignore silence / quiet intros
+      if (!loud.length) return;
+      const level = Math.sqrt(loud.reduce((a, r) => a + r * r, 0) / loud.length);
+      song.norm = Math.max(0.2, Math.min(3, LOUD_TARGET / level));
+      loudCache[song.id] = +song.norm.toFixed(3); store.set("aos-loud", loudCache);
+    } catch {} // could not read it: plays at normal volume
+  }
+  const wakeAudio = () => { try { if (boost && boost.ctx.state === "suspended") boost.ctx.resume(); } catch {} };
+
+  // ---------- helpers ----------
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2600); }
+  function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+
+  // ---------- track lookup (server cache first, iTunes direct as fallback) ----------
+  async function lookup(song) {
+    try { // give the server 15s; after that, find the clip from the browser instead of waiting
+      const r = await fetch(`/api/track?year=${song.year}&id=${encodeURIComponent(song.id)}`, { signal: AbortSignal.timeout(15000) });
+      if (r.ok) { const j = await r.json(); if (!j.transient) return j.hit; }
+    } catch {}
+    const pinId = song.itunes && (String(song.itunes).match(/[?&]i=(\d+)/)?.[1] || String(song.itunes).match(/(\d{6,})(?!.*\d{6,})/)?.[1]);
+    if (pinId) { // pinned Apple Music link: look it up directly
+      for (const cc of ["US", "JP"]) {
+        try {
+          const j = await (await fetch("https://itunes.apple.com/lookup?" + new URLSearchParams({ id: pinId, country: cc, entity: "song" }), { signal: AbortSignal.timeout(10000) })).json();
+          const r = (j.results || []).find((x) => x.previewUrl && String(x.trackId) === pinId) || (j.results || []).find((x) => x.previewUrl);
+          if (r) return { preview: r.previewUrl, art: r.artworkUrl100.replace("100x100", "600x600") };
+        } catch {}
+      }
+    }
+    if (song.yt || song.ytv) return { yt: song.yt || song.ytv };
+    try { // static-hosting fallback
+      const q = new URLSearchParams({ term: `${song.artist} ${song.title}`, media: "music", entity: "song", country: "JP", limit: "5" });
+      const j = await (await fetch("https://itunes.apple.com/search?" + q)).json();
+      const r = (j.results || []).find((x) => x.previewUrl);
+      if (r) return { preview: r.previewUrl, art: r.artworkUrl100.replace("100x100", "600x600") };
+    } catch {}
+    return null;
+  }
+
+  // ---------- audio ----------
+  function savePos() { // remember where a manually played song was stopped, so ▶ resumes from there
+    const k = S.playing, song = S.songs[k]; if (k < 0 || !song || !S.manual) return;
+    try {
+      if (song.preview) song.pos = audio.ended || (audio.duration && audio.currentTime > audio.duration - 0.5) ? 0 : audio.currentTime || 0;
+      else if (ytP && ytP.getCurrentTime) song.pos = ytP.getCurrentTime() || 0;
+    } catch {}
+  }
+  function stopAudio() { savePos(); S.token++; audio.pause(); stopYT(); S.playing = -1; document.querySelectorAll(".card").forEach((c) => { c.classList.remove("active"); setProg(c, 0); const p = c.querySelector(".play"); if (p) p.textContent = "▶"; }); }
+  function setProg(card, f) { card.querySelector(".bar-prog").style.width = (f * 100) + "%"; }
+
+  // ---------- YouTube fallback player (one shared, visible player) ----------
+  let ytP = null, ytApi = null, ytState = -1, ytErr = false;
+  function loadYT() {
+    if (ytApi) return ytApi;
+    ytApi = new Promise((ok, no) => {
+      if (window.YT && YT.Player) return ok();
+      window.onYouTubeIframeAPIReady = ok;
+      const t = document.createElement("script"); t.src = "https://www.youtube.com/iframe_api"; t.onerror = () => no(new Error("blocked")); document.head.append(t);
+      setTimeout(() => no(new Error("timeout")), 10000);
+    });
+    ytApi.catch(() => { ytApi = null; });
+    return ytApi;
+  }
+  async function ytPlayer() {
+    await loadYT(); if (ytP) return ytP;
+    return new Promise((ok) => { ytP = new YT.Player("ytplayer", { width: 200, height: 200, playerVars: { playsinline: 1, controls: 0, rel: 0, disablekb: 1, modestbranding: 1 },
+      events: { onReady: () => ok(ytP), onStateChange: (e) => { ytState = e.data; }, onError: () => { ytErr = true; } } }); });
+  }
+  function stopYT() { try { if (ytP && ytP.pauseVideo) ytP.pauseVideo(); } catch {} $("#ytbox").hidden = true; }
+  // YouTube clips come out quieter than iTunes/Deezer previews, so they play YT_BOOST louder.
+  // YouTube cannot go past 100, so above that point the previews are held back instead, keeping the two balanced.
+  const YT_BOOST = 1; // with previews levelled (see LOUD_TARGET), YouTube at the same slider position now matches them
+  const gainOf = () => (S.songs[S.playing] && S.songs[S.playing].gain) || 1;
+  const ytVol = () => Math.min(100, S.vol * 100 * YT_BOOST * gainOf());
+  const auVol = () => S.vol;
+  function applyVol() { audio.volume = auVol(); audio.muted = S.muted; try { if (ytP && ytP.setVolume) { ytP.setVolume(ytVol()); S.muted ? ytP.mute() : ytP.unMute(); } } catch {} }
+  async function playYT(i, ms, my, song, card, manual) {
+    const fail = () => { stopYT(); card.classList.remove("active"); card.querySelector(".play").textContent = "▶"; if (S.token === my) markFail(card, "YouTube would not play this one"); return S.token === my; };
+    try {
+      const pl = await ytPlayer(); if (S.token !== my) return false;
+      ytState = -1; ytErr = false; $("#ytbox").hidden = false; applyVol();
+      pl.loadVideoById({ videoId: song.yt, startSeconds: manual ? song.pos || song.start || 0 : song.start || 0 });
+      const w0 = performance.now();
+      while (S.token === my && ytState !== 1 && !ytErr && performance.now() - w0 < 9000) await sleep(80);
+      if (S.token !== my) return false;
+      if (ytState !== 1) return fail(); // embedding blocked or never started: skip it
+    } catch { return fail(); }
+    const t0 = performance.now();
+    let t0b = t0;
+    while (S.token === my && performance.now() - t0b < ms) {
+      if (S.paused) { const p0 = performance.now(); try { ytP.pauseVideo(); } catch {} while (S.paused && S.token === my) await sleep(100); if (S.token !== my) return false; try { ytP.playVideo(); } catch {} t0b += performance.now() - p0; }
+      const left = ms - (performance.now() - t0b); setProg(card, 1 - left / ms);
+      try { ytP.setVolume(ytVol() * Math.min(1, left / 400)); } catch {}
+      await sleep(60);
+    }
+    if (S.token !== my) return false;
+    song.pos = 0; stopYT(); card.classList.remove("active"); setProg(card, 0); card.querySelector(".play").textContent = "▶"; S.playing = -1; return true;
+  }
+
+  // plays song i for ms milliseconds (or until stopped). full = start the preview from 0:00. Resolves true if it ran to the end.
+  function markFail(card, why) {
+    card.classList.add("failed");
+    if (!card.querySelector(".warn")) card.querySelector(".meta").insertAdjacentHTML("afterbegin", `<small class="warn">${esc(why)}</small>`); refit();
+    if (S.phase !== "listen") toast(why);
+  }
+  async function play(i, ms, manual) {
+    stopAudio(); S.manual = !!manual;
+    const my = S.token, song = S.songs[i], card = document.querySelector(`.card[data-i="${i}"]`);
+    const reset = () => { card.classList.remove("active"); setProg(card, 0); card.querySelector(".play").textContent = "▶"; };
+    S.playing = i; card.classList.add("active"); card.querySelector(".play").textContent = "❚❚";
+    const giveUp = async (why) => { if (S.token !== my) return false; markFail(card, why); await sleep(1800); if (S.token === my) { reset(); S.playing = -1; } return S.token === my; };
+    if (song.yt && !song.preview) return playYT(i, ms, my, song, card, manual);
+    if (!song.preview) return giveUp("No preview found for this song");
+    const g = (song.norm || 1) * (song.gain || 1);
+    const el = song.norm || song.gain > 1 ? boostAudio(g) : plainAudio; // levelled songs play through the gain stage
+    if (el !== audio) { audio.pause(); audio = el; }
+    audio.src = song.preview; audio.volume = auVol(); audio.muted = S.muted;
+    try {
+      await new Promise((ok, no) => { audio.onloadedmetadata = ok; audio.onerror = () => no(new Error("load")); setTimeout(() => no(new Error("timeout")), 25000); audio.load(); });
+      audio.currentTime = manual ? song.pos || 0 : song.start || 0; await audio.play();
+    } catch {
+      if (S.token !== my) return false;
+      if (song.yt) return playYT(i, ms, my, song, card, manual);
+      // ask the server for a different source once, then retry
+      if (!song.retried) {
+        song.retried = true; const bad = song.preview;
+        try {
+          const j = await (await fetch(`/api/track?year=${song.year}&id=${encodeURIComponent(song.id)}&avoid=${encodeURIComponent(bad)}`)).json();
+          if (S.token !== my) return false;
+          if (j.hit && (j.hit.preview !== bad || j.hit.yt)) { song.preview = j.hit.preview; song.yt = j.hit.yt || song.yt; if (song.yt && !song.preview) song.start = song.start || 12; return play(i, ms, manual); }
+        } catch {}
+      }
+      return giveUp("This preview would not load");
+    }
+    let t0 = performance.now();
+    while (S.token === my && !audio.ended && (manual || performance.now() - t0 < ms)) {
+      if (S.paused) { const p0 = performance.now(); audio.pause(); while (S.paused && S.token === my) await sleep(100); if (S.token !== my) return false; try { await audio.play(); } catch {} t0 += performance.now() - p0; }
+      if (manual) setProg(card, audio.duration ? audio.currentTime / audio.duration : 0); // plays to the end of the preview
+      else { setProg(card, Math.min(1, (performance.now() - t0) / ms)); audio.volume = auVol() * Math.min(1, (ms - (performance.now() - t0)) / 400); } // fade out
+      await sleep(60);
+    }
+    if (S.token !== my) return false;
+    audio.pause(); song.pos = 0; reset(); S.playing = -1; return true;
+  }
+
+
+  // ---------- sizing: cards as big as possible without the page needing to scroll ----------
+  function fit() {
+    const g = $("#grid"); if (!g || $("#game").hidden) return;
+    const solo = g.classList.contains("solo") && !g.classList.contains("ranking") && !g.classList.contains("reveal-mode");
+    let avail = innerHeight - (g.getBoundingClientRect().top + scrollY) - Math.max($("#bar").offsetHeight || 0, 84) - 6;
+    const el = solo ? g.querySelector(".card.current") : g; if (!el) return;
+    if (solo) { g.style.width = ""; avail = avail * 0.8; } // listening card: a bit smaller than the full screen; drop any width left over from a results screen
+    if (!solo && getComputedStyle(g).gridTemplateColumns.split(" ").length < 3) { g.style.width = ""; return; } // phones: scroll instead of tiny cards
+    const set = solo ? (w) => g.style.setProperty("--solo-w", w + "px") : (w) => (g.style.width = w + "px");
+    // binary search for the widest size whose height still fits (text re-wraps as width changes, so measure, don't guess)
+    let lo = solo ? 180 : 360, hi = solo ? Math.min(innerWidth * 0.94, 900) : g.parentElement.clientWidth;
+    set(hi); if (el.offsetHeight <= avail) return;
+    for (let k = 0; k < 9 && hi - lo > 4; k++) { const m = (lo + hi) / 2; set(m); if (el.offsetHeight <= avail) lo = m; else hi = m; }
+    set(lo);
+  }
+  const refit = () => requestAnimationFrame(fit);
+  addEventListener("resize", refit);
+
+  // ---------- views ----------
+  const fmt = (n) => (n == null ? "n/a" : n.toLocaleString("en-US"));
+  const short = (n) => (n == null ? "n/a" : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n));
+  function show(view) { for (const v of ["title", "menu", "stats", "game"]) $("#" + v).hidden = view !== v; $("#bar").hidden = view !== "game"; scrollTo(0, 0); }
+  const grade = (sc) => (sc >= 95 ? "S" : sc >= 85 ? "A" : sc >= 70 ? "B" : sc >= 50 ? "C" : "D");
+
+  async function fetchYears() {
+    let info = { demo: false, years: YRS().map((y) => ({ year: y, ready: true, count: Math.min(10, AOS.list(y).length) })) };
+    try { const r = await fetch("/api/years?mode=" + (SONGY() ? "songs" : S.mode)); if (r.ok) info = await r.json(); } catch {}
+    if (SAVE()) info.years.forEach((y) => (y.ready = true)); // picking needs no stream numbers
+    S.info = info; S.demo = info.demo;
+    $("#demoBanner").hidden = !info.demo; $("#helpBanner").hidden = !info.help; $("#helpBanner").textContent = info.help || "";
+    return info;
+  }
+
+  // ---------- main menu ----------
+  async function renderTitle() {
+    stopAudio(); closeModal(true); S.phase = "title"; show("title"); clearTimeout(S.menuPoll);
+    const info = await fetchYears(); if (S.phase !== "title") return;
+    const picked = YRS().filter((y) => S.picks[y]);
+    const played = SAVE() ? [] : Object.entries(S.scores).filter(([y]) => YRS().includes(+y));
+    const avg = played.length ? Math.round(played.reduce((a, [, v]) => a + v, 0) / played.length) : null;
+    const tops = played.filter(([, v]) => v >= 95).length;
+    $("#titleStats").innerHTML = SAVE() ? `<div class="stat"><b>${picked.length}/${info.years.length}</b><small>Years picked</small></div><div class="stat"><b>${info.years.length * 10}</b><small>Songs</small></div>` : played.length
+      ? `<div class="stat"><b>${played.length}/${info.years.length}</b><small>Years played</small></div><div class="stat"><b>${avg}</b><small>Average best</small></div><div class="stat"><b>${tops}</b><small>S ranks</small></div>`
+      : `<div class="stat"><b>${info.years.length}</b><small>Years</small></div><div class="stat"><b>${info.years.reduce((a, y) => a + y.count, 0)}</b><small>Openings</small></div>`;
+    $("#modeSwitch").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
+    $("#modeNote").textContent = SAVE() ? "Save your favourite of each year's 10 most streamed openings, then see what everyone else picked" : S.mode === "songs" ? "Each year's 10 most streamed anime openings" : "Openings from each year's 10 most popular anime";
+    selectMM(0);
+  }
+  function selectMM(k) { const b = [...document.querySelectorAll("#mainMenu .mm")]; b.forEach((x, i) => x.classList.toggle("sel", i === k)); S.mmSel = k; }
+  async function randomYear() {
+    const info = S.info || (await fetchYears());
+    const ready = info.years.filter((y) => y.ready).map((y) => y.year); if (!ready.length) return toast("No years are ready yet.");
+    const fresh = ready.filter((y) => (SAVE() ? !S.picks[y] : S.scores[y] == null)), pool = fresh.length ? fresh : ready;
+    openYear(pool[Math.floor(Math.random() * pool.length)]);
+  }
+
+  // ---------- year select ----------
+  async function renderMenu() {
+    stopAudio(); closeModal(true); S.phase = "menu"; show("menu");
+    const info = await fetchYears(); if (S.phase !== "menu") return;
+    const decades = {}; info.years.forEach((y) => (decades[Math.floor(L(y.year) / 10) * 10] ||= []).push(y));
+    let k = 0;
+    $("#years").innerHTML = Object.entries(decades).map(([d, ys]) => `<section class="decade"><h3>${d}s</h3><div class="years" role="list">` + ys.map((y) => { const sc = SAVE() ? null : S.scores[y.year], pk = SAVE() && S.picks[y.year], pks = pk && AOS.list(y.year).find((x) => x.id === pk.id);
+      const sub = pk ? "saved: " + esc(pks ? pks.title : "?") : y.ready ? (sc != null ? "best " + sc + "/100" : y.count + " songs") : (info.fetching || []).includes(y.year) ? `fetching ${(info.progress || {})[y.year] || 0}/${y.count}…` : "numbers pending";
+      return `<button class="year-btn ${sc != null || pk ? "done" : ""}" style="--k:${k++}" data-y="${y.year}" ${y.ready ? "" : "disabled"} role="listitem">${L(y.year)}<small>${sub}</small>` +
+        (sc != null ? `<span class="grade ${grade(sc)}">${grade(sc)}</span><span class="meter" style="width:${sc}%"></span>` : "") + `</button>`; }).join("") + `</div></section>`).join("");
+    const played = info.years.filter((y) => (SAVE() ? S.picks[y.year] : S.scores[y.year] != null)).length;
+    $("#yearsSummary").textContent = `${played} of ${info.years.length} ${SAVE() ? "picked" : "played"}`;
+    // while the server is still collecting numbers, refresh every few seconds so years unlock by themselves
+    clearTimeout(S.menuPoll);
+    if ((info.fetching || []).length || info.years.some((y) => !y.ready && !info.help)) S.menuPoll = setTimeout(() => { if (S.phase === "menu") renderMenu(); }, (info.fetching || []).length ? 3000 : 15000);
+  }
+
+  // ---------- pop-up panels ----------
+  let modalClose = null;
+  function openModal(html, onClose) { $("#modalBody").innerHTML = html; $("#modal").hidden = false; modalClose = onClose || null; setTimeout(() => { const f = $("#modalBody").querySelector("button, input"); if (f) f.focus(); }, 30); }
+  function closeModal(silent) { if ($("#modal").hidden) return; $("#modal").hidden = true; const cb = modalClose; modalClose = null; if (!silent && cb) cb(); }
+  const inGame = () => !$("#game").hidden;
+  function pauseMenu() {
+    if (!inGame()) return;
+    S.paused = true;
+    const what = { loading: "loading songs", ready: "ready to start", listen: "listening", rank: "ranking", reveal: "results" }[S.phase] || "";
+    openModal(`<h2 id="modalTitle">Paused</h2><p class="sub">${L(S.year)} · ${what}</p><div class="stack">
+      <button class="mm primary" data-p="resume"><i>▶</i><span>Resume</span></button>
+      <button class="mm" data-p="restart"><i>↺</i><span>Restart ${L(S.year)}</span></button>
+      <button class="mm" data-p="years"><i>▦</i><span>Choose another year</span></button>
+      <button class="mm" data-p="settings"><i>⚙</i><span>Settings</span></button>
+      <button class="mm" data-p="how"><i>?</i><span>How to play</span></button>
+      <button class="mm" data-p="title"><i>⌂</i><span>Main menu</span></button></div>`, () => { S.paused = false; });
+  }
+  function settingsPanel(back) {
+    const seg = [5000, 10000, 15000, 20000].map((ms) => `<button data-clip="${ms}" class="${S.clipMs === ms ? "on" : ""}">${ms / 1000}s</button>`).join("");
+    openModal(`<h2 id="modalTitle">Settings</h2><p class="sub">Saved on this computer.</p>
+      <div class="setting"><label>Volume<small>YouTube clips are boosted to match the others</small></label><input id="setVol" type="range" min="0" max="100" value="${Math.round(S.vol * 100)}"></div>
+      <div class="setting"><label>Clip length<small>How long each opening plays the first time</small></label><div class="seg">${seg}</div></div>
+      <div class="setting"><label>Countdown<small>3, 2, 1 before the first song</small></label><button class="toggle ${S.countdown ? "on" : ""}" data-t="countdown" aria-label="Countdown"></button></div>
+      <div class="setting"><label>Reduce effects<small>Fewer animations, no sparkles or confetti</small></label><button class="toggle ${S.calm ? "on" : ""}" data-t="calm" aria-label="Reduce effects"></button></div>
+      <div class="setting"><label>Your name<small>Optional. Saved with your picks so the host can see who voted</small></label><input id="setName" type="text" maxlength="30" placeholder="Anonymous" value="${esc(S.name)}"></div>
+      <div class="setting"><label>Reset scores<small>Clears your best scores, saved results and stats</small></label><button class="btn danger" id="resetScores">Reset</button></div>`, back);
+  }
+  function howPanel(back) {
+    if (SAVE()) return openModal(`<h2 id="modalTitle">How to play</h2><p class="sub">Save one song from each year.</p>
+      <ol class="steps">
+        <li><b>1</b><span>Pick a year. You hear its 10 most streamed anime openings, ${S.clipMs / 1000} seconds each. Click or press <kbd>Space</kbd> to skip ahead.</span></li>
+        <li><b>2</b><span>Tap the one song you would save. Tap ▶ on any card to hear 30 seconds again.</span></li>
+        <li><b>3</b><span>Save it and see what share of all players picked each song. You can change your pick later; your vote moves with it.</span></li>
+      </ol>`, back);
+    openModal(`<h2 id="modalTitle">How to play</h2><p class="sub">Guess which anime openings the world listens to most.</p>
+      <ol class="steps">
+        <li><b>1</b><span>Pick a year. You hear its 10 most popular anime openings, one at a time, ${S.clipMs / 1000} seconds each. Click or press <kbd>Space</kbd> to skip ahead.</span></li>
+        <li><b>2</b><span>Rank them: tap the song you think has the <em>most</em> streams first, then the next, down to #10. Tap ▶ on any card to hear 30 seconds again.</span></li>
+        <li><b>3</b><span>Lock it in. Real totals are YouTube views + Spotify streams + Last.fm plays. You score up to 100 points, losing points the further off each guess is.</span></li>
+      </ol>
+      <div class="grades"><span class="grade S">S 95+</span><span class="grade A">A 85+</span><span class="grade B">B 70+</span><span class="grade C">C 50+</span><span class="grade D">D</span></div>
+      <p class="keys"><kbd>Esc</kbd> pause menu · <kbd>Space</kbd> / <kbd>→</kbd> skip a clip · <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd> main menu</p>`, back);
+  }
+  function applyCalm() { document.body.classList.toggle("calm", S.calm); }
+  function cardHTML(s, i) {
+    const bg = `linear-gradient(135deg, hsl(${hue(s.title)} 55% 28%), hsl(${(hue(s.title) + 50) % 360} 60% 14%))`;
+    return `<article class="card" data-i="${i}">
+      <div class="art">
+        ${s.art ? `<img src="${esc(s.art)}" alt="" decoding="async" referrerpolicy="no-referrer"${s.coverPos && s.art === s.cover ? ` style="object-position:${esc(s.coverPos)}"` : ""}>` : `<div class="fallback" style="background:${bg}">${esc(s.anime)}</div>`}
+        <button class="play" aria-label="Play ${esc(s.title)}">▶</button>
+        <div class="rank"></div><div class="bar-prog"></div><div class="eq"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="meta"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span><small>${esc(s.anime)}</small>
+        ${s.checked && !s.preview && !s.yt ? `<a class="np" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.artist + " " + s.title)}" target="_blank" rel="noopener">No preview · find on YouTube</a>` : ""}
+        <div class="reveal"></div></div>
+    </article>`;
+  }
+  function setBar(p) { // p: which buttons show
+    if ($("#again").dataset.t0) $("#again").textContent = $("#again").dataset.t0;
+    $("#skip").hidden = !p.skip; $("#clear").hidden = !p.clear; $("#lock").hidden = !p.lock; $("#again").hidden = !p.again; $("#next").hidden = !p.next;
+    $("#skipYear").hidden = !!p.next; updateBar(); // results already show "Next year"
+  }
+
+  async function openYear(year) {
+    stopAudio(); S.year = year; S.phase = "loading"; S.order = [];
+    let ids = null; // "Most streamed songs" years: the server says which 10 candidates have the most streams
+    if (year >= 10000) { try { const r = await fetch("/api/years?mode=songs"); if (r.ok) ids = ((await r.json()).years.find((y) => y.year === year) || {}).ids; } catch {} if (S.year !== year) return; }
+    const all = AOS.list(year), chosen = ids ? ids.map((id) => all.find((x) => x.id === id)).filter(Boolean) : [];
+    S.songs = shuffle(chosen.length >= 3 ? chosen : all.slice(0, 10)); S.songs.forEach((s) => { if (s.cover) s.art = s.cover; }); // cards show the anime's official art
+    S.paused = false; closeModal(true); show("game"); setBar({});
+    $("#year").textContent = L(year); $("#hint").textContent = "Loading songs…";
+    $("#grid").className = "grid" + (isSolo(year) ? " solo" : ""); $("#grid").style.width = ""; $("#grid").innerHTML = S.songs.map(cardHTML).join(""); refit();
+    let done = 0;
+    await Promise.all(S.songs.map(async (s, i) => {
+      const hit = await lookup(s); if (S.year !== year) return;
+      s.checked = true; ++done;
+      if (hit) { s.preview = hit.preview; s.art = s.cover || hit.art; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; }
+      if (S.phase !== "loading") return; // already moved on: leave the cards alone
+      $("#hint").textContent = `Loading songs… ${done}/${S.songs.length}`;
+      const card = document.querySelector(`.card[data-i="${i}"]`); if (card) card.outerHTML = cardHTML(s, i);
+    }));
+    refit();
+    if (S.year !== year) return;
+    $("#hint").textContent = "Levelling the volume…";
+    await Promise.race([Promise.all(S.songs.map(measureLoudness)), sleep(8000)]); // measured once per song, then remembered
+    if (S.year !== year) return;
+    S.phase = "ready"; $("#hint").textContent = isSolo(year) ? `Press start. You will hear each opening for ${S.clipMs / 1000} seconds, one at a time.` : `Press start. Each opening plays for ${S.clipMs / 1000} seconds, then you rank them.`;
+    if (SAVE()) $("#hint").textContent = `Press start. You will hear each opening for ${S.clipMs / 1000} seconds, then save your favourite.`;
+    setBar({ skip: false }); $("#start").hidden = false;
+  }
+
+  const clearCurrent = () => document.querySelectorAll(".card.current").forEach((c) => c.classList.remove("current"));
+  const pre = new Audio(); pre.preload = "auto"; pre.muted = true;
+  const prefetch = (k) => { const n = S.songs[k]; if (n && n.preview) { try { pre.src = n.preview; pre.load(); } catch {} } };
+  let lastSkip = 0;
+  function skipClip() { // click / space / right arrow while a clip plays: go to the next song
+    if (S.phase !== "listen" || S.playing < 0 || Date.now() - lastSkip < 300) return;
+    lastSkip = Date.now(); S.skipping = true; stopAudio();
+  }
+  async function listen() {
+    $("#start").hidden = true; S.phase = "listen"; const year = S.year, solo = isSolo(year);
+    if (S.countdown) { // 3, 2, 1
+      const cd = $("#countdown"); cd.hidden = false;
+      for (const n of [3, 2, 1]) { cd.innerHTML = `<span>${n}</span>`; await sleep(750); while (S.paused) await sleep(100); if (S.year !== year || S.phase !== "listen") { cd.hidden = true; return; } }
+      cd.hidden = true;
+    }
+    $("#grid").classList.add("listening"); setBar({ skip: true });
+    for (let i = 0; i < S.songs.length; i++) {
+      if (solo) { // one card at a time: the old one goes, a beat of empty space, the next fades in
+        clearCurrent(); await sleep(350);
+        if (S.year !== year || S.phase !== "listen") return;
+        document.querySelector(`.card[data-i="${i}"]`).classList.add("current"); fit();
+      }
+      $("#hint").textContent = `Listening ${i + 1} / ${S.songs.length} · click anywhere to skip` + (S.songs[i].preview ? "" : S.songs[i].yt ? " · via YouTube" : "");
+      prefetch(i + 1);
+      const ok = await play(i, S.clipMs, false);
+      if (S.year !== year || S.phase !== "listen") return;
+      if (!ok) { if (S.skipping) { S.skipping = false; continue; } return; }
+    }
+    startRanking();
+  }
+  function startRanking() {
+    if (SAVE()) return startPicking();
+    stopAudio(); clearCurrent(); S.phase = "rank"; S.order = [];
+    $("#grid").classList.remove("listening"); $("#grid").classList.add("ranking");
+    document.querySelectorAll("#grid .card").forEach((c, k) => c.style.setProperty("--k", k));
+    setBar({ lock: true }); refreshRanks(); refit();
+  }
+
+  // ---------- "Save one song" mode: pick your favourite, see what everyone picked ----------
+  function startPicking() {
+    stopAudio(); clearCurrent(); S.phase = "pick"; S.choice = -1;
+    $("#grid").classList.remove("listening"); $("#grid").classList.add("ranking", "picking");
+    document.querySelectorAll("#grid .card").forEach((c, k) => c.style.setProperty("--k", k));
+    setBar({ lock: true }); refreshPick(); refit();
+  }
+  function refreshPick() {
+    document.querySelectorAll("#grid .card").forEach((c) => { const on = +c.dataset.i === S.choice; c.classList.toggle("ranked", on); c.querySelector(".rank").textContent = on ? "♥" : ""; });
+    const s = S.songs[S.choice];
+    $("#lock").disabled = !s; $("#lock").textContent = s ? `Save “${s.title}”` : "Pick a song";
+    $("#hint").textContent = s ? "Saving shows what everyone else picked. Tap another song to change." : "Which one would you save? Tap your favourite. Tap ▶ to hear the full 30 seconds.";
+  }
+  async function savePick() {
+    const s = S.songs[S.choice]; if (S.phase !== "pick" || !s) return;
+    stopAudio(); $("#lock").disabled = true; $("#hint").textContent = "Saving your pick…";
+    let res;
+    try {
+      const r = await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ year: S.year, id: s.id, ids: S.songs.map((x) => x.id), voter: S.voter, name: S.name }) });
+      res = await r.json(); if (!r.ok) throw new Error(res.error || "request failed");
+    } catch (e) { toast("Could not save: " + e.message); refreshPick(); return; }
+    S.picks[S.year] = { id: s.id, ids: S.songs.map((x) => x.id), at: new Date().toISOString().slice(0, 10) }; store.set("aos-picks", S.picks);
+    showVotes(res, s.id, false);
+  }
+  function showVotes(res, pickedId, saved) {
+    stopAudio(); S.phase = "votes";
+    const g = $("#grid"); g.className = "grid reveal-mode votes";
+    const counts = res.counts || {}, total = res.total || 0, idx = Object.fromEntries(S.songs.map((s, i) => [s.id, i]));
+    const order = [...S.songs].sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0));
+    order.forEach((s, k) => {
+      const c = g.querySelector(`.card[data-i="${idx[s.id]}"]`), n = counts[s.id] || 0, pct = total ? (100 * n) / total : 0;
+      c.classList.toggle("exact", s.id === pickedId); c.classList.remove("ranked");
+      const art = c.querySelector(".art"); art.querySelector(".tag")?.remove(); art.querySelector(".pct")?.remove();
+      art.insertAdjacentHTML("beforeend", `<div class="pct" data-p="${pct}">0%</div>` + (s.id === pickedId ? `<div class="tag hit">Your pick</div>` : ""));
+      c.querySelector(".reveal").innerHTML = `<div class="plat">${n} ${n === 1 ? "vote" : "votes"} · #${k + 1}</div>`;
+      g.append(c); // most picked first
+    });
+    const mine = S.songs[idx[pickedId]], mp = total ? Math.round((100 * (counts[pickedId] || 0)) / total) : 0;
+    $("#hint").innerHTML = `<span class="scoreline"><span>GLOBAL RANKINGS · ${total} ${total === 1 ? "player" : "players"}${mine ? ` · ${mp}% saved “${esc(mine.title)}” like you` : ""}${saved ? ` · your pick from ${esc(S.picks[S.year].at)}` : ""}</span></span>`;
+    setBar({ again: true, next: true }); $("#again").textContent = "Change my pick"; refit();
+    const fmtP = (v) => (Math.round(v * 10) / 10) + "%";
+    const cards = [...g.querySelectorAll(".card")], step = S.calm ? 0 : 110;
+    cards.forEach((c, k) => setTimeout(() => { c.classList.add("shown"); const p = c.querySelector(".pct"); if (p) countUp(p, Math.round(+p.dataset.p * 10), 900, (v) => fmtP(v / 10)); }, 200 + k * step));
+  }
+  async function showPicked(year) { // a year you already picked: straight to the current percentages
+    const p = S.picks[year], byId = Object.fromEntries(AOS.list(year).map((x) => [x.id, x]));
+    if (!p || !p.ids.every((id) => byId[id])) return openYear(year);
+    stopAudio(); S.paused = false; closeModal(true); S.year = year; S.order = [];
+    S.songs = p.ids.map((id) => byId[id]); S.songs.forEach((x) => { if (x.cover) x.art = x.cover; });
+    show("game"); $("#year").textContent = L(year); $("#start").hidden = true; setBar({});
+    $("#grid").className = "grid"; $("#grid").style.width = ""; $("#grid").innerHTML = S.songs.map(cardHTML).join(""); $("#hint").textContent = "Loading results…";
+    let res = { counts: {}, total: 0 };
+    try { const r = await fetch("/api/votes?year=" + year); if (r.ok) res = await r.json(); } catch {}
+    if (S.year !== year) return;
+    showVotes(res, p.id, true);
+    S.songs.forEach((x) => lookup(x).then((hit) => { if (S.year === year && hit) { x.preview = hit.preview; x.yt = hit.yt || x.yt; if (x.yt && !x.preview && !x.start) x.start = 12; } }));
+  }
+
+  function refreshRanks() {
+    S.songs.forEach((s, i) => { const c = document.querySelector(`.card[data-i="${i}"]`); const k = S.order.indexOf(i);
+      c.classList.toggle("ranked", k >= 0); c.querySelector(".rank").textContent = k >= 0 ? k + 1 : ""; });
+    const n = S.songs.length, full = S.order.length === n;
+    $("#lock").disabled = !full; $("#lock").textContent = full ? "Lock in ranking" : `Ranked ${S.order.length}/${n}`;
+    $("#clear").hidden = S.order.length === 0;
+    $("#hint").textContent = full ? "Happy with the order? Lock it in. Tap a song to take it out." : `Tap the song you think has the MOST streams first. Next is #${S.order.length + 1}. Tap ▶ to hear the full 30 seconds.`;
+  }
+
+  async function lock() {
+    if (S.phase !== "rank" || S.order.length !== S.songs.length) return;
+    stopAudio(); $("#lock").disabled = true; $("#hint").textContent = "Checking the real numbers…";
+    let res;
+    try {
+      const r = await fetch("/api/rank", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ year: S.year, order: S.order.map((i) => S.songs[i].id) }) });
+      res = await r.json(); if (!r.ok) throw new Error(res.error || "request failed");
+    } catch (e) { toast("Could not score: " + e.message); refreshRanks(); return; }
+    reveal(res);
+  }
+  function reveal(res, saved) {
+    stopAudio(); S.phase = "reveal";
+    const g = $("#grid"); g.className = "grid reveal-mode";
+    const idx = Object.fromEntries(S.songs.map((s, i) => [s.id, i]));
+    const worst = Math.max(...res.actual.map((r) => Math.abs(r.guess - r.rank)));
+    res.actual.forEach((r) => {
+      const c = g.querySelector(`.card[data-i="${idx[r.id]}"]`); const d = r.guess - r.rank, off = Math.abs(d);
+      const cls = off === 0 ? "hit" : off === 1 ? "near" : off <= 3 ? "mid" : "far";
+      c.classList.add("ranked"); c.classList.toggle("exact", off === 0); c.classList.toggle("miss", worst >= 2 && off === worst);
+      c.querySelector(".rank").textContent = r.rank;
+      c.querySelector(".reveal").innerHTML = `<div class="total" data-n="${r.total ?? ""}">${fmt(r.total)}</div>
+        <div class="plat" title="YouTube ${short(r.youtube)} · Spotify ${short(r.spotify)} · Last.fm ${short(r.lastfm)}">YT ${short(r.youtube)} · Spotify ${short(r.spotify)} · FM ${short(r.lastfm)}</div>
+        <div class="guess ${cls}" title="You put it #${r.guess}; it is really #${r.rank}. Players put it #${r.avgGuess} on average.">${off === 0 ? "Exact!" : `You said #${r.guess} <span class="d">${d > 0 ? "▲" : "▼"}${off}</span>`}<span class="avg"> · avg #${r.avgGuess}</span></div>`;
+      const art = c.querySelector(".art"); art.querySelector(".tag")?.remove();
+      if (worst >= 2 && off === worst) art.insertAdjacentHTML("beforeend", `<div class="tag miss">Biggest miss</div>`);
+      else if (off === 0) art.insertAdjacentHTML("beforeend", `<div class="tag hit">Exact</div>`);
+      g.append(c); // appending in true order leaves the grid sorted by real streams
+    });
+    const near = res.actual.filter((r) => Math.abs(r.guess - r.rank) === 1).length;
+    if (!saved) { // remember this result for the stats page and for coming back to this year
+      S.history[S.year] = { res, ids: S.songs.map((x) => x.id), at: new Date().toISOString().slice(0, 10) };
+      S.plays[S.year] = (S.plays[S.year] || 0) + 1;
+      store.set("aos-history", S.history); store.set("aos-plays", S.plays);
+    }
+    const n = S.songs.length, missing = Object.entries(res.missing).filter(([, v]) => v).map(([k, v]) => `${k} (${v})`);
+    const gr = grade(res.score), prevBest = S.scores[S.year];
+    $("#hint").innerHTML = `<span class="scoreline"><span class="score-num"><span id="scoreNum">0</span><small>/100</small></span><span class="grade big ${gr}">${gr}</span>` +
+      `<span>${res.exact}/${n} exact · ${near} off by one · players average ${res.avgScore}${saved ? ` · your result from ${esc(S.history[S.year].at)}` : prevBest != null && res.score > prevBest ? " · new best!" : ""}</span></span>` +
+      (res.demo ? `<br><span class="demo">DEMO numbers, not real</span>` : res.asOf ? `<br><small>Counts as of ${esc(res.asOf)} · total = YouTube + Spotify + Last.fm` + (missing.length ? ` · no count for ${esc(missing.join(", "))}` : "") + `</small>` : "");
+    if (!saved) { S.scores[S.year] = Math.max(S.scores[S.year] ?? 0, res.score); store.set("aos-rank-scores", S.scores); }
+    setBar({ again: true, next: true }); refit();
+    // cards flip in one by one from #1 down, numbers count up
+    const cards = [...g.querySelectorAll(".card")], step = S.calm ? 0 : 130;
+    cards.forEach((c, k) => setTimeout(() => { c.classList.add("shown"); const t = c.querySelector(".total"); if (t && t.dataset.n) countUp(t, +t.dataset.n, 900, fmt); }, 250 + k * step));
+    countUp($("#scoreNum"), res.score, 1200 + cards.length * step * 0.6, (v) => v);
+    if (res.score >= 70 && !saved) setTimeout(() => confetti(res.score >= 95 ? 260 : res.score >= 85 ? 160 : 70), 400 + cards.length * step);
+  }
+  // ---------- a year you already played: go straight to its results ----------
+  function showSaved(year) {
+    const h = S.history[year], byId = Object.fromEntries(AOS.list(year).map((x) => [x.id, x]));
+    if (!h || !h.ids.every((id) => byId[id])) return openYear(year); // song list changed since: play it fresh
+    stopAudio(); S.paused = false; closeModal(true); S.year = year; S.order = [];
+    S.songs = h.ids.map((id) => byId[id]); S.songs.forEach((x) => { if (x.cover) x.art = x.cover; });
+    show("game"); $("#year").textContent = L(year); $("#start").hidden = true;
+    $("#grid").className = "grid"; $("#grid").style.width = ""; $("#grid").innerHTML = S.songs.map(cardHTML).join("");
+    reveal(h.res, true);
+    S.songs.forEach((x) => lookup(x).then((hit) => { if (S.year === year && hit) { x.preview = hit.preview; x.yt = hit.yt || x.yt; if (x.yt && !x.preview && !x.start) x.start = 12; } })); // so ▶ works
+  }
+  const openOrResults = (year) => (SAVE() ? (S.picks[year] ? showPicked(year) : openYear(year)) : S.history[year] ? showSaved(year) : openYear(year));
+
+  // ---------- stats page ----------
+  function renderStats() {
+    stopAudio(); closeModal(true); S.phase = "stats"; show("stats");
+    if (SAVE()) return renderPickStats();
+    const ys = YRS(), played = ys.filter((y) => S.history[y]);
+    const songOf = (y, id) => AOS.list(y).find((x) => x.id === id) || { title: "?", anime: "" };
+    if (!played.length) { $("#statsSub").textContent = ""; $("#statsBody").innerHTML = `<p class="empty">Play a year and your results show up here.</p>`; return; }
+    const last = (y) => S.history[y].res, avg = (a) => Math.round(a.reduce((x, v) => x + v, 0) / a.length);
+    const all = played.flatMap((y) => last(y).actual.map((r) => ({ y, r, off: Math.abs(r.guess - r.rank) })));
+    const exactPct = Math.round((100 * all.filter((x) => x.off === 0).length) / all.length), nearPct = Math.round((100 * all.filter((x) => x.off <= 1).length) / all.length);
+    const best = [...played].sort((a, b) => (S.scores[b] ?? 0) - (S.scores[a] ?? 0));
+    const games = Object.values(S.plays).reduce((a, v) => a + v, 0);
+    const decades = [2000, 2010, 2020].map((d) => { const yy = played.filter((y) => L(y) >= d && L(y) < d + 10); return [d, yy.length ? avg(yy.map((y) => S.scores[y] ?? last(y).score)) : null, yy.length]; });
+    const misses = [...all].sort((a, b) => b.off - a.off || b.r.total - a.r.total).slice(0, 6);
+    $("#statsSub").textContent = `${S.mode === "songs" ? "Most streamed songs" : "Most popular anime"} · ${played.length} of ${ys.length} years played`;
+    $("#statsBody").innerHTML = `
+      <div class="tiles">
+        <div class="stat"><b>${avg(played.map((y) => S.scores[y] ?? last(y).score))}</b><small>Average best score</small></div>
+        <div class="stat"><b>${games}</b><small>Games played</small></div>
+        <div class="stat"><b>${exactPct}%</b><small>Songs placed exactly</small></div>
+        <div class="stat"><b>${nearPct}%</b><small>Within one spot</small></div>
+        <div class="stat"><b>${played.filter((y) => (S.scores[y] ?? 0) >= 95).length}</b><small>S grades</small></div>
+      </div>
+      <div class="stats-cols">
+        <section class="panel"><h3>Every year</h3><div class="yearbars">${ys.map((y) => { const sc = S.scores[y]; return S.history[y]
+          ? `<button class="yb" data-sy="${y}"><span class="yb-y">${L(y)}</span><span class="yb-bar"><i style="width:${sc}%"></i></span><span class="yb-s">${sc}</span><span class="grade ${grade(sc)}">${grade(sc)}</span></button>`
+          : `<div class="yb off"><span class="yb-y">${L(y)}</span><span class="yb-bar"></span><span class="yb-s">–</span><span></span></div>`; }).join("")}</div></section>
+        <div class="stack-col">
+          <section class="panel"><h3>By decade</h3>${decades.map(([d, a, n]) => `<div class="dec"><span>${d}s</span><b>${a ?? "–"}</b><small>${n} played</small></div>`).join("")}</section>
+          <section class="panel"><h3>Best and worst</h3>
+            <div class="bw"><span>Best</span>${best.slice(0, 3).map((y) => `<button class="chip" data-sy="${y}">${L(y)} · ${S.scores[y]}</button>`).join("")}</div>
+            <div class="bw"><span>Worst</span>${best.slice(-3).reverse().map((y) => `<button class="chip" data-sy="${y}">${L(y)} · ${S.scores[y]}</button>`).join("")}</div></section>
+          <section class="panel"><h3>Biggest misses</h3>${misses.map(({ y, r, off }) => { const so = songOf(y, r.id); return `<button class="missrow" data-sy="${y}"><span class="mr-t">${esc(so.title)}<small>${esc(so.anime)} · ${L(y)}</small></span><span class="mr-n">you #${r.guess} → #${r.rank}<b>off by ${off}</b></span></button>`; }).join("")}</section>
+        </div>
+      </div>`;
+  }
+
+  async function renderPickStats() {
+    const ys = YRS(), picked = ys.filter((y) => S.picks[y]);
+    $("#statsSub").textContent = `Save one song · ${picked.length} of ${ys.length} years picked`;
+    if (!picked.length) { $("#statsBody").innerHTML = `<p class="empty">Save a song from a year and your picks show up here.</p>`; return; }
+    let all = {}; try { const r = await fetch("/api/votes"); if (r.ok) all = (await r.json()).years || {}; } catch {}
+    if (S.phase !== "stats") return;
+    const rows = picked.map((y) => { const p = S.picks[y], so = AOS.list(y).find((x) => x.id === p.id) || { title: "?", anime: "" }, v = all[y] || { counts: {}, total: 0 };
+      const pct = v.total ? Math.round((100 * (v.counts[p.id] || 0)) / v.total) : 0, rank = 1 + Object.values(v.counts).filter((n) => n > (v.counts[p.id] || 0)).length;
+      return { y, so, pct, rank, total: v.total }; });
+    const top = rows.filter((r) => r.rank === 1).length, avg = Math.round(rows.reduce((a, r) => a + r.pct, 0) / rows.length);
+    $("#statsBody").innerHTML = `
+      <div class="tiles">
+        <div class="stat"><b>${picked.length}</b><small>Years picked</small></div>
+        <div class="stat"><b>${top}</b><small>Picked the crowd favourite</small></div>
+        <div class="stat"><b>${avg}%</b><small>Average share of your picks</small></div>
+      </div>
+      <section class="panel"><h3>Your picks</h3>${rows.map((r) => `<button class="missrow" data-sy="${r.y}"><span class="mr-t">${esc(r.so.title)}<small>${esc(r.so.anime)} · ${L(r.y)}</small></span><span class="mr-n">${r.pct}% of ${r.total} players<b>#${r.rank} most saved</b></span></button>`).join("")}</section>`;
+  }
+
+  function countUp(el, to, ms, f) {
+    if (!el) return; if (S.calm) { el.textContent = f(to); return; }
+    const t0 = performance.now();
+    const tick = (now) => { const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3); el.textContent = f(Math.round(to * e)); if (p < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  function updateBar() {
+    const ys = YRS(), k = ys.indexOf(S.year);
+    $("#prev").style.visibility = k > 0 ? "visible" : "hidden";
+    $("#skipYear").style.visibility = k < ys.length - 1 ? "visible" : "hidden";
+    $("#next").textContent = k < ys.length - 1 ? "Next year →" : "All years";
+    $("#mute").textContent = S.muted ? "Unmute" : "Mute";
+    const v = $("#vol"); v.value = Math.round(S.vol * 100); v.style.setProperty("--p", v.value + "%");
+    v.parentElement.classList.toggle("muted", S.muted);
+  }
+
+  // ---------- events ----------
+  $("#years").addEventListener("click", (e) => { const b = e.target.closest("[data-y]"); if (b && !b.disabled) (SAVE() ? openOrResults : openYear)(+b.dataset.y); });
+  $("#toTitle").addEventListener("click", renderTitle);
+  $("#menuBtn").addEventListener("click", pauseMenu);
+  const mmAct = { play: renderMenu, random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
+  $("#statsBack").addEventListener("click", renderTitle);
+  $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.dataset.mode === S.mode) return;
+    if (b.dataset.mode !== "anime" && !(AOS.songYears && AOS.songYears.length)) return toast("Most streamed songs mode is still being built.");
+    S.mode = b.dataset.mode; store.set("aos-mode", S.mode); renderTitle(); });
+  $("#statsBody").addEventListener("click", (e) => { const b = e.target.closest("[data-sy]"); if (b) (SAVE() ? showPicked : showSaved)(+b.dataset.sy); });
+  $("#mainMenu").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) mmAct[b.dataset.act](); });
+  $("#mainMenu").addEventListener("mouseover", (e) => { const b = e.target.closest(".mm"); if (b) selectMM([...b.parentElement.children].indexOf(b)); });
+  $("#modalX").addEventListener("click", () => closeModal());
+  $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+  $("#modalBody").addEventListener("click", (e) => {
+    const p = e.target.closest("[data-p]");
+    if (p) { const a = p.dataset.p;
+      if (a === "resume") return closeModal();
+      if (a === "settings") return settingsPanel(pauseMenu);
+      if (a === "how") return howPanel(pauseMenu);
+      S.paused = false; closeModal(true);
+      if (a === "restart") return openYear(S.year);
+      if (a === "years") return renderMenu();
+      if (a === "title") return renderTitle();
+    }
+    const c = e.target.closest("[data-clip]");
+    if (c) { S.clipMs = +c.dataset.clip; store.set("aos-clip", S.clipMs); c.parentElement.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === c)); }
+    const t = e.target.closest("[data-t]");
+    if (t) { const k = t.dataset.t; S[k] = !S[k]; store.set("aos-" + k, S[k]); t.classList.toggle("on", S[k]); if (k === "calm") applyCalm(); }
+    if (e.target.id === "resetScores") {
+      if (e.target.dataset.armed) { S.scores = {}; S.history = {}; S.plays = {}; store.set("aos-rank-scores", S.scores); store.set("aos-history", {}); store.set("aos-plays", {}); e.target.textContent = "Done"; e.target.disabled = true; toast("Scores reset."); }
+      else { e.target.dataset.armed = 1; e.target.textContent = "Click again to confirm"; }
+    }
+  });
+  $("#modalBody").addEventListener("input", (e) => { if (e.target.id === "setName") { S.name = e.target.value.trim().slice(0, 30); store.set("aos-name", S.name); } if (e.target.id === "setVol") { $("#vol").value = e.target.value; $("#vol").dispatchEvent(new Event("input")); } });
+  $("#lock").addEventListener("click", () => (S.phase === "pick" ? savePick() : lock()));
+  $("#startBtn").addEventListener("click", () => { boostAudio(1); listen(); }); // set up the levelling player during the click so the browser allows it // set up the louder player during the click so the browser allows it
+  document.addEventListener("pointerdown", wakeAudio);
+  $("#game").addEventListener("click", skipClip);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); if (!$("#modal").hidden) return closeModal(); if (inGame()) return pauseMenu(); if (!$("#menu").hidden || !$("#stats").hidden) return renderTitle(); return; }
+    if (!$("#modal").hidden) return;
+    if (S.phase === "listen" && (e.key === " " || e.key === "ArrowRight")) { e.preventDefault(); skipClip(); }
+    if (S.phase === "title" && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); const n = $("#mainMenu").children.length; selectMM((S.mmSel + (e.key === "ArrowDown" ? 1 : n - 1)) % n); $("#mainMenu").children[S.mmSel].focus(); }
+    if (S.phase === "title" && e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); $("#mainMenu").children[S.mmSel || 0].click(); }
+  });
+  $("#skip").addEventListener("click", startRanking); // in "Save one song" this goes to picking
+  $("#clear").addEventListener("click", () => { if (S.phase === "rank") { S.order = []; refreshRanks(); } });
+  $("#again").addEventListener("click", () => openYear(S.year));
+  $("#again").dataset.t0 = $("#again").textContent;
+  $("#prev").addEventListener("click", () => { const ys = YRS(), k = ys.indexOf(S.year); if (k > 0) openOrResults(ys[k - 1]); }); // a year you finished opens on its results
+  $("#skipYear").addEventListener("click", () => { const ys = YRS(), k = ys.indexOf(S.year); if (k < ys.length - 1) openYear(ys[k + 1]); });
+  $("#next").addEventListener("click", () => { const ys = YRS(), k = ys.indexOf(S.year); k < ys.length - 1 ? (SAVE() ? openOrResults : openYear)(ys[k + 1]) : renderMenu(); });
+  $("#vol").addEventListener("input", (e) => {
+    S.vol = e.target.value / 100; store.set("aos-vol", S.vol); const sv = $("#setVol"); if (sv && sv !== e.target) sv.value = e.target.value;
+    if (S.muted && S.vol > 0) { S.muted = false; store.set("aos-muted", false); audio.muted = false; }
+    applyVol(); updateBar();
+  });
+  $("#mute").addEventListener("click", () => { S.muted = !S.muted; store.set("aos-muted", S.muted); applyVol(); updateBar(); });
+  $("#grid").addEventListener("click", (e) => {
+    const card = e.target.closest(".card"); if (!card) return; const i = +card.dataset.i;
+    if (e.target.closest(".play")) { if (S.phase === "loading" || S.phase === "ready" || S.phase === "listen") return; if (S.playing === i) return stopAudio(); return void play(i, FULL_MS, true); }
+    if (S.phase === "pick" && !e.target.closest("a")) { S.choice = S.choice === i ? -1 : i; return refreshPick(); }
+    if (S.phase !== "rank" || e.target.closest("a")) return;
+    const k = S.order.indexOf(i); if (k >= 0) S.order.splice(k, 1); else S.order.push(i);
+    refreshRanks();
+  });
+
+  // ---------- effects: background sparkles and confetti ----------
+  (function sparks() {
+    const cv = $("#sparks"), cx = cv.getContext("2d"); let W, H, dpr, pts = [];
+    const size = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = cv.width = innerWidth * dpr; H = cv.height = innerHeight * dpr; };
+    size(); addEventListener("resize", size);
+    for (let i = 0; i < 70; i++) pts.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.6 + .4, v: Math.random() * .00025 + .00008, ph: Math.random() * 6.28, dx: (Math.random() - .5) * .0001 });
+    const frame = (t) => {
+      requestAnimationFrame(frame);
+      if (S.calm || document.hidden) return;
+      cx.clearRect(0, 0, W, H);
+      for (const p of pts) {
+        p.y -= p.v; p.x += p.dx; if (p.y < -.02) { p.y = 1.02; p.x = Math.random(); }
+        const a = .25 + .55 * (0.5 + 0.5 * Math.sin(t / 900 + p.ph));
+        cx.beginPath(); cx.arc(p.x * W, p.y * H, p.r * dpr, 0, 6.283); cx.fillStyle = `rgba(190,228,255,${a})`; cx.shadowBlur = 8 * dpr; cx.shadowColor = "#7cc8ff"; cx.fill();
+      }
+    };
+    requestAnimationFrame(frame);
+  })();
+  function confetti(n) {
+    if (S.calm) return;
+    const cv = $("#fx"), cx = cv.getContext("2d"), dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    const cols = ["#7cc8ff", "#b7e3ff", "#ffffff", "#5be3a0", "#ffd66b", "#3f9cff"];
+    const ps = Array.from({ length: n }, (_, i) => { const left = i % 2 === 0; return { x: (left ? .05 : .95) * cv.width, y: cv.height * .85, vx: (left ? 1 : -1) * (Math.random() * 9 + 4) * dpr, vy: -(Math.random() * 16 + 10) * dpr,
+      w: (Math.random() * 6 + 5) * dpr, h: (Math.random() * 10 + 6) * dpr, rot: Math.random() * 6, vr: (Math.random() - .5) * .3, c: cols[i % cols.length] }; });
+    const t0 = performance.now();
+    const frame = (t) => {
+      cx.clearRect(0, 0, cv.width, cv.height);
+      const life = (t - t0) / 3200; if (life > 1) return;
+      for (const p of ps) { p.vy += .38 * dpr; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+        cx.save(); cx.translate(p.x, p.y); cx.rotate(p.rot); cx.globalAlpha = 1 - Math.max(0, life - .7) / .3; cx.fillStyle = p.c; cx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.rot * 2))); cx.restore(); }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  applyCalm(); updateBar(); renderTitle();
+})();

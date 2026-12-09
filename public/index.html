@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06101d">
+<title>Rank the Streams</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- animated backdrop: drifting light + sparkles -->
+<div class="backdrop" aria-hidden="true">
+  <div class="aurora a1"></div><div class="aurora a2"></div><div class="aurora a3"></div>
+  <canvas id="sparks"></canvas>
+  <div class="vignette"></div>
+</div>
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<!-- main menu -->
+<main id="title" class="screen title-screen">
+  <div class="title-wrap">
+    <p class="kicker"><span></span>Anime openings · 2000 – 2026<span></span></p>
+    <h1 class="logo"><span class="logo-top">Rank the</span><span class="logo-main" data-text="Streams">Streams</span></h1>
+    <p class="lede">Ten openings from one year. Listen, then rank them from most to least streamed.</p>
+  </div>
+  <div class="mode-wrap">
+    <div id="modeSwitch" class="mode-switch" role="tablist" aria-label="Game mode">
+      <button data-mode="anime" role="tab">Most popular anime</button>
+      <button data-mode="songs" role="tab">Most streamed songs</button>
+      <button data-mode="save" role="tab">Save one song</button>
+    </div>
+    <p id="modeNote" class="mode-note"></p>
+  </div>
+  <nav id="mainMenu" class="main-menu" aria-label="Main menu">
+    <button class="mm primary" data-act="play"><i>▶</i><span>Play<small>Choose a year</small></span></button>
+    <button class="mm" data-act="random"><i>⤮</i><span>Random year<small>Surprise me</small></span></button>
+    <button class="mm" data-act="how"><i>?</i><span>How to play<small>Rules and scoring</small></span></button>
+    <button class="mm" data-act="stats"><i>▤</i><span>Your stats<small>Results, best years, biggest misses</small></span></button>
+    <button class="mm" data-act="settings"><i>⚙</i><span>Settings<small>Sound, clip length, effects</small></span></button>
+  </nav>
+  <div id="titleStats" class="title-stats"></div>
+  <p id="demoBanner" class="banner" hidden>DEMO MODE: the stream numbers are made up so you can try the game.</p>
+  <p id="helpBanner" class="banner" hidden></p>
+</main>
+
+<!-- year select -->
+<main id="menu" class="screen" hidden>
+  <header class="screen-head">
+    <button id="toTitle" class="btn ghost">← Main menu</button>
+    <h2 class="screen-title">Choose a year</h2>
+    <span id="yearsSummary" class="screen-sub"></span>
+  </header>
+  <div id="years" class="decades"></div>
+</main>
+
+<!-- stats -->
+<main id="stats" class="screen" hidden>
+  <header class="screen-head">
+    <button id="statsBack" class="btn ghost">← Main menu</button>
+    <h2 class="screen-title">Your stats</h2>
+    <span class="screen-sub" id="statsSub"></span>
+  </header>
+  <div id="statsBody" class="stats-wrap"></div>
+</main>
+
+<!-- the game -->
+<main id="game" class="screen" hidden>
+  <h2 id="year" class="year"></h2>
+  <p id="hint" class="hint"></p>
+  <div id="grid" class="grid"></div>
+  <div id="start" class="overlay" hidden>
+    <button id="startBtn" class="start-btn"><span class="ring"></span><span class="tri">▶</span></button>
+    <p class="start-label">Start listening</p>
+  </div>
+  <div id="countdown" class="countdown" hidden></div>
+</main>
+
+<div id="ytbox" class="ytbox" hidden title="Playing from YouTube"><div id="ytplayer"></div></div>
+
+<nav id="bar" class="bar" hidden>
+  <button id="menuBtn" class="btn ghost" title="Menu (Esc)">☰ Menu</button>
+  <button id="prev" class="btn ghost">← Previous year</button>
+  <button id="skipYear" class="btn ghost">Skip to next year →</button>
+  <span class="spacer"></span>
+  <button id="skip" class="btn ghost" hidden>Skip to ranking</button>
+  <button id="clear" class="btn ghost" hidden>Clear</button>
+  <button id="lock" class="btn primary" disabled>Lock in ranking</button>
+  <button id="again" class="btn ghost" hidden>Play this year again</button>
+  <button id="next" class="btn primary" hidden>Next year →</button>
+  <div class="vol">
+    <button id="mute" class="btn ghost">Mute</button>
+    <input id="vol" type="range" min="0" max="100" step="1" value="80" aria-label="Volume">
+  </div>
+</nav>
+
+<!-- pop-up panels: pause menu, settings, how to play -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button class="modal-x" id="modalX" aria-label="Close">×</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<script src="songs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# secrets: never upload these
+.env
+.env.*
+!.env.example
+
+# your server's own data (votes, cached lookups, stream numbers); docs/game-data.js has what the website needs
+data/
+
+node_modules/
+*.zip
+.DS_Store
+Thumbs.db
