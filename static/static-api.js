@@ -13,7 +13,7 @@
 
   // ---- Supabase: every call is a database function (see static/setup.sql), so nobody can read or edit the tables directly ----
   async function rpc(fn, args) {
-    const r = await realFetch(`${DB}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: C.supabaseAnonKey, authorization: "Bearer " + C.supabaseAnonKey, "content-type": "application/json" }, body: JSON.stringify(args), signal: AbortSignal.timeout(15000) });
+    const r = await realFetch(`${DB}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: C.supabaseAnonKey, ...(/^eyJ/.test(C.supabaseAnonKey) ? { authorization: "Bearer " + C.supabaseAnonKey } : {}), "content-type": "application/json" }, body: JSON.stringify(args), signal: AbortSignal.timeout(15000) });
     const text = await r.text();
     if (!r.ok) throw new Error((() => { try { return JSON.parse(text).message; } catch { return "database " + r.status; } })());
     return text ? JSON.parse(text) : null;
