@@ -41,7 +41,7 @@
   // Loudness levelling ("equalizer"). Each preview is downloaded once and its loudness measured the way streaming services do
   // (K-weighted, gated LUFS, ITU-R BS.1770); playback gain then brings every song to LUFS_TARGET. YouTube clips use the loudness
   // YouTube itself reports for the video (YT_DB, in dB relative to YouTube's -14 LUFS reference), applied through the player volume.
-  const LUFS_TARGET = -18;
+  const LUFS_TARGET = -23; // overall loudness of every song (was -18: lowered so the game is quieter at the same slider position)
   const lufsCache = store.get("aos-lufs", {});
   const YT_DB = {"JGOisoq3OrE":7.53,"dl02DjVuT7Y":5.55,"61EVrkQhews":-5.77,"U6K0GLFY5EM":7.92,"v_q14nyUuGM":2.23,"RuvVhffqrlU":-0.68,"5RI_z9o1aMw":-0.69,"IG7yZ33ILbs":3.06,"pvJB6RuK4Nc":3.47,"zaVhC9ziJQ0":1.36,"bqpEAIVqT6M":6.98,"frsTkfJiLE0":4.01,"MonKYx6Aahc":8.28,"609S3Uj9Ja8":4.87,"z9JZB08qy44":-6.52,"Jsc6bPHe4tM":8.51,"GYWlEYyoq4c":4.88,"yR2bVIJ1Rbk":2.84,"d72xneKSB78":6.81,"q1aq9GEHR8Q":-5.87,"KlK-3a6aX5o":3.23,"E8lBgVwUkeo":-4.62,"TEZ607s_1b4":7.81,"pkwO51Nx6Gc":-5.31,"TApFCt9m0ug":-5.3,"Kg6q8TSGeKI":4.97,"IA-4pZs236A":-4.12,"lYUAoDjhDg8":6.39,"o7sZWSVH37g":-1.26,"qDE4pm6yiHM":7.83,"8QJ8KNdhkiA":2.89,"KIXRGDFiWyY":2.49,"jI1WY6v644w":5.11,"6SDH4ZObIMo":0.07,"zZdlz_iVc7E":3.06,"12-Am8NVTfg":-7.83,"qM8wxM_mcRw":-8.45,"VOO7fDK9PPE":3.51,"a-V1MZX8Sa4":5.8,"_eVKbvIxXb0":-2.68,"AYhIPAs8JTU":1.14,"TZvWzlRXm4s":-12.68,"_ykSNapZAVE":5.63,"DciQbke3Rco":7.16,"O45qa_z1DCQ":-0.07,"kc6UG5uN8To":6.19,"2bZBr6MsQDE":-7.35,"-VGQrbaisrc":-4.9,"Z_NjqQGuYlk":5.51};
   const ytLufs = (id) => -14 + Math.min(0, YT_DB[id] ?? 0); // YouTube turns loud videos down to -14, but never turns quiet ones up
@@ -164,7 +164,7 @@
   // player volume that brings this video to LUFS_TARGET (capped at 100: very quiet uploads can only be turned up so far)
   const ytVol = () => { const s = ytNow(); return Math.min(100, S.vol * 100 * YT_BOOST * Math.pow(10, (LUFS_TARGET - ytLufs(s.yt)) / 20) * (s.yt in YT_DB ? 1 : s.gain || 1)); };
   // previews play a bit under full level so YouTube clips (which cannot go above 100%) are not quieter than them
-  const PREVIEW_LEVEL = 0.65;
+  const PREVIEW_LEVEL = 0.37; // songs that could not be measured: kept in line with LUFS_TARGET
   const auVol = () => S.vol * (audio === plainAudio ? PREVIEW_LEVEL : 1);
   function setAuVol(v) { if (boost && audio === boost.el) { audio.volume = 1; boost.out.gain.value = v; } else audio.volume = v; }
   function applyVol() { setAuVol(auVol()); audio.muted = S.muted; try { if (ytP && ytP.setVolume) { ytP.setVolume(ytVol()); S.muted ? ytP.mute() : ytP.unMute(); } } catch {} }
