@@ -301,14 +301,28 @@
     $("#modeSwitch").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
     $("#modeNote").textContent = SAVE() ? "Save your favourite of each year's 10 most streamed openings, then see what everyone else picked" : S.mode === "songs" ? "Each year's 10 most streamed anime openings" : "Openings from each year's 10 most popular anime";
     $("#mainMenu [data-act=ult]").hidden = !(SAVE() && allPicked());
+    const ry = resumeYear(), rb = $("#mainMenu [data-act=resume]");
+    rb.hidden = ry == null; if (ry != null) { rb.dataset.y = ry; $("#resumeSub").textContent = `Continue from ${L(ry)}`; }
+    $("#mainMenu [data-act=play]").classList.toggle("primary", ry == null);
     selectMM(0);
   }
-  function selectMM(k) { const b = [...document.querySelectorAll("#mainMenu .mm")]; b.forEach((x, i) => x.classList.toggle("sel", i === k)); S.mmSel = k; }
+  const mmList = () => [...document.querySelectorAll("#mainMenu .mm")].filter((x) => !x.hidden);
+  function selectMM(k) { const b = mmList(); b.forEach((x, i) => x.classList.toggle("sel", i === k)); S.mmSel = k; }
   function resetPicks(btn) { // first click asks, second click clears
     if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = "Click again to confirm"; return; }
     S.picks = {}; store.set("aos-picks", {}); store.set("aos-ult", null); btn.textContent = "Done"; btn.disabled = true; toast("Your saved songs were reset.");
     if (S.phase === "menu") renderMenu(); if (S.phase === "title") renderTitle();
   }
+  // Resume: back to the year you were on when you left (or the next one you have not finished), per game mode
+  const doneYear = (y) => (SAVE() ? !!S.picks[y] : !!S.history[y]);
+  function resumeYear() {
+    const ys = YRS(), last = (store.get("aos-last", {}) || {})[S.mode];
+    if (!ys.some(doneYear) && !ys.includes(last)) return null; // nothing started yet: Play is the way in
+    const k = Math.max(0, ys.indexOf(last));
+    for (let j = 0; j < ys.length; j++) { const y = ys[(k + j) % ys.length]; if (!doneYear(y)) return y; }
+    return null; // every year finished
+  }
+  function rememberYear(y) { const m = store.get("aos-last", {}) || {}; m[S.mode] = y; store.set("aos-last", m); }
   function playFromStart() { const y = YRS()[0]; (SAVE() ? openOrResults : openYear)(y); } // Play always starts on the first year
   async function randomYear() {
     const info = S.info || (await fetchYears());
@@ -399,7 +413,7 @@
   }
 
   async function openYear(year) {
-    stopAudio(); S.year = year; S.phase = "loading"; S.order = [];
+    stopAudio(); S.year = year; rememberYear(year); S.phase = "loading"; S.order = [];
     let ids = null; // "Most streamed songs" years: the server says which 10 candidates have the most streams
     if (year >= 10000) { try { const r = await fetch("/api/years?mode=songs"); if (r.ok) ids = ((await r.json()).years.find((y) => y.year === year) || {}).ids; } catch {} if (S.year !== year) return; }
     const all = AOS.list(year), chosen = ids ? ids.map((id) => all.find((x) => x.id === id)).filter(Boolean) : [];
@@ -762,7 +776,7 @@
   $("#toTitle").addEventListener("click", renderTitle);
   $("#yearsSummary").addEventListener("click", (e) => { if (e.target.id === "yearsReset") resetPicks(e.target); });
   $("#menuBtn").addEventListener("click", pauseMenu);
-  const mmAct = { play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
+  const mmAct = { resume: () => { const y = +$("#mainMenu [data-act=resume]").dataset.y; if (y) openYear(y); }, play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
   $("#statsBack").addEventListener("click", renderTitle);
   $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.dataset.mode === S.mode) return;
     if (b.dataset.mode !== "anime" && !(AOS.songYears && AOS.songYears.length)) return toast("Most streamed songs mode is still being built.");
@@ -809,8 +823,8 @@
     if (e.key === "Escape") { e.preventDefault(); if (!$("#modal").hidden) return closeModal(); if (inGame()) return pauseMenu(); if (!$("#menu").hidden || !$("#stats").hidden || !$("#ult").hidden) return renderTitle(); return; }
     if (!$("#modal").hidden) return;
     if (S.phase === "listen" && (e.key === " " || e.key === "ArrowRight")) { e.preventDefault(); skipClip(); }
-    if (S.phase === "title" && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); const n = $("#mainMenu").children.length; selectMM((S.mmSel + (e.key === "ArrowDown" ? 1 : n - 1)) % n); $("#mainMenu").children[S.mmSel].focus(); }
-    if (S.phase === "title" && e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); $("#mainMenu").children[S.mmSel || 0].click(); }
+    if (S.phase === "title" && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); const n = mmList().length; selectMM((S.mmSel + (e.key === "ArrowDown" ? 1 : n - 1)) % n); mmList()[S.mmSel].focus(); }
+    if (S.phase === "title" && e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); (mmList()[S.mmSel || 0] || mmList()[0]).click(); }
   });
   $("#skip").addEventListener("click", startRanking); // in "Save one song" this goes to picking
   $("#clear").addEventListener("click", () => { if (S.phase === "rank") { S.order = []; refreshRanks(); } });
