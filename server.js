@@ -182,7 +182,7 @@ function loadStats() {
   const out = {};
   for (const y of AOS.allYears) for (const s of AOS.list(y)) {
     const h = hash(s.id);
-    out[s.id] = { youtube: { views: 2e6 + (h % 60e6) }, spotify: { streams: 1e6 + ((h >>> 3) % 40e6) }, lastfm: { plays: 5e4 + ((h >>> 5) % 3e6) }, asOf: "DEMO" };
+    out[s.id] = { youtube: { views: 2e6 + (h % 60e6) }, spotify: { streams: 1e6 + ((h >>> 3) % 40e6) }, asOf: "DEMO" };
   }
   return out;
 }
@@ -191,15 +191,15 @@ function loadStats() {
 function pick(year, st = loadStats()) {
   const all = AOS.list(year);
   if (year < 10000 || !all.every((s) => st[s.id] && st[s.id].asOf)) return all.slice(0, 10);
-  const tot = (s) => { const x = st[s.id] || {}; return (num(x.youtube && x.youtube.views) || 0) + (num(x.spotify && x.spotify.streams) || 0) + (num(x.lastfm && x.lastfm.plays) || 0); };
+  const tot = (s) => { const x = st[s.id] || {}; return (num(x.youtube && x.youtube.views) || 0) + (num(x.spotify && x.spotify.streams) || 0); }; // total = YouTube + Spotify
   return all.slice().sort((a, b) => tot(b) - tot(a)).slice(0, 10);
 }
 function totalsFor(year) {
   const st = loadStats();
   const rows = pick(year, st).map((s) => {
     const x = st[s.id] || {};
-    const youtube = num(x.youtube && x.youtube.views), spotify = num(x.spotify && x.spotify.streams), lastfm = num(x.lastfm && x.lastfm.plays);
-    return { id: s.id, youtube, spotify, lastfm, total: (youtube || 0) + (spotify || 0) + (lastfm || 0), asOf: x.asOf || null };
+    const youtube = num(x.youtube && x.youtube.views), spotify = num(x.spotify && x.spotify.streams);
+    return { id: s.id, youtube, spotify, total: (youtube || 0) + (spotify || 0), asOf: x.asOf || null };
   });
   return { rows, ready: rows.length >= 3 && rows.every((r) => r.total > 0) };
 }
@@ -214,7 +214,7 @@ function statsYears() {
 const fetching = new Map(); // year -> songs done so far
 let refreshing = false;
 async function refreshStats() {
-  if (DEMO || !(process.env.YOUTUBE_API_KEY || process.env.LASTFM_API_KEY) || refreshing) return;
+  if (DEMO || !process.env.YOUTUBE_API_KEY || refreshing) return;
   refreshing = true;
   const { fetchYear } = require("./scripts/fetch-stats.js");
   const today = new Date().toISOString().slice(0, 10);
@@ -253,7 +253,7 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   try {
     if (u.pathname === "/api/years") {
-      const keys = !!(process.env.YOUTUBE_API_KEY || process.env.LASTFM_API_KEY);
+      const keys = !!process.env.YOUTUBE_API_KEY;
       return json(res, 200, { demo: DEMO, help: !DEMO && !keys ? "To fill in the stream numbers, add a free YouTube API key to a .env file and restart (see README)." : "", fetching: [...fetching.keys()], progress: Object.fromEntries(fetching), years: (u.searchParams.get("mode") === "songs" ? AOS.songYears : AOS.years).map((y) => { const ids = pick(y).map((x) => x.id); return { year: y, ready: totalsFor(y).ready, count: ids.length, ids }; }) }); // song-mode years are stored as 10000 + year
     }
     // ---- "Save one song" votes ----
@@ -303,7 +303,7 @@ const server = http.createServer(async (req, res) => {
       R.plays++; R.scoreSum += score;
       order.forEach((id, i) => { const e = (R.songs[id] = R.songs[id] || { sum: 0, n: 0 }); e.sum += i + 1; e.n++; });
       dirtyR = true;
-      const missing = { youtube: 0, spotify: 0, lastfm: 0 };
+      const missing = { youtube: 0, spotify: 0 };
       rows.forEach((r) => { for (const k of Object.keys(missing)) if (r[k] === null) missing[k]++; });
       return json(res, 200, {
         demo: DEMO, score, exact, players: R.plays, avgScore: Math.round(R.scoreSum / R.plays), missing,
@@ -341,7 +341,7 @@ server.listen(PORT, () => {
   const st = loadStats();
   const pending = AOS.allYears.filter((y) => !totalsFor(y).ready);
   if (!DEMO && pending.length) console.log("Years without stream numbers yet (playable once data/stats.json has them): " + pending.join(", "));
-  if (!DEMO && !(process.env.YOUTUBE_API_KEY || process.env.LASTFM_API_KEY)) console.log("No API keys found. Copy .env.example to .env, add a YouTube key, restart, and every year fills itself in.");
+  if (!DEMO && !process.env.YOUTUBE_API_KEY) console.log("No API keys found. Copy .env.example to .env, add a YouTube key, restart, and every year fills itself in.");
   refreshStats(); setInterval(refreshStats, 6 * 36e5).unref();
   if (process.argv.includes("--no-warm")) return;
   (async () => { // background pre-fetch of audio previews + covers

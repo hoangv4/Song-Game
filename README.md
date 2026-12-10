@@ -9,17 +9,17 @@ Pick a year, then rank that year's ten anime openings from MOST streamed to LEAS
 Years only become playable once `data/stats.json` has numbers for all ten songs (see below; it is automatic once you add an API key). The stream numbers live on the server and are never sent to the browser until a ranking is submitted, so players can't peek.
 
 ## Score
-Total = YouTube views + Spotify streams + Last.fm plays (whichever exist). Score = 100 x (1 - sum of rank errors / 50). Perfect = 100, fully reversed = 0. The reveal also shows each song's average rank across all players.
+Total = YouTube views + Spotify streams (whichever exist). Score = 100 x (1 - sum of rank errors / 50). Perfect = 100, fully reversed = 0. The reveal also shows each song's average rank across all players.
 
-Apple Music publishes no play counts, and Spotify's API gives no stream counts, so: Last.fm plays stand in for Apple Music, and Spotify streams come from kworb.net or are typed in.
+Apple Music publishes no play counts, and Spotify's API gives no stream counts, so Spotify streams come from kworb.net or are typed in. (Last.fm plays were used at first; Last.fm's API is no longer free, so they were dropped.)
 
 ## Getting the real numbers (automatic)
-1. Get a free **YouTube Data API v3** key (console.cloud.google.com: new project, enable "YouTube Data API v3", Credentials, API key). A free Last.fm key (last.fm/api/account/create) is optional but adds a second source.
-2. Copy `.env.example` to `.env` (same folder as `server.js`) and paste the keys in.
-3. Run `node server.js`. The server fetches the counts for every year by itself (three years at a time, years without numbers first), saves each song as soon as it has its numbers, prints a summary per year, and refreshes daily. The menu shows "fetching 4/10…" and updates by itself; each year unlocks as soon as its ten songs have numbers. Every request gives up after 15 seconds, and if Spotify or kworb.net stops answering they are skipped for 30 minutes so YouTube and Last.fm numbers still come through. To limit it, set `STATS_YEARS=2010,2011` in `.env` (the old `FETCH_YEARS` line is ignored).
+1. Get a free **YouTube Data API v3** key (console.cloud.google.com: new project, enable "YouTube Data API v3", Credentials, API key).
+2. Copy `.env.example` to `.env` (same folder as `server.js`) and paste the key in.
+3. Run `node server.js`. The server fetches the counts for every year by itself (three years at a time, years without numbers first), saves each song as soon as it has its numbers, prints a summary per year, and refreshes daily. The menu shows "fetching 4/10…" and updates by itself; each year unlocks as soon as its ten songs have numbers. Every request gives up after 15 seconds, and if Spotify or kworb.net stops answering they are skipped for 30 minutes so YouTube numbers still come through. To limit it, set `STATS_YEARS=2010,2011` in `.env` (the old `FETCH_YEARS` line is ignored).
 
 Notes on the sources:
-- YouTube views and Last.fm plays are official APIs, so they are automatic.
+- YouTube views come from the official API, so they are automatic.
 - Spotify and Apple Music have no public play-count API. Spotify streams are read from kworb.net, which needs the artist's Spotify id: either add `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` to `.env` (free, lets the server look the artist up) or pin it by hand in `data/sources.json`:
 
       { "2010-irony-claris": { "yt": "VIDEO_ID", "spotify": { "artistId": "SPOTIFY_ARTIST_ID", "track": "irony" } } }

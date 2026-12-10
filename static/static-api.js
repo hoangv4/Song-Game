@@ -63,7 +63,7 @@
     const { year, order } = body, ids = (D.years[year >= 10000 ? "songs" : "anime"].find((y) => y.year === year) || {}).ids || [];
     if (!ids.length) return ok({ error: "bad year" }, 400);
     if (!Array.isArray(order) || order.length !== ids.length || new Set(order).size !== ids.length || !order.every((id) => ids.includes(id))) return ok({ error: "order must rank every song once" }, 400);
-    const rows = ids.map((id) => { const x = D.stats[id] || {}; return { id, youtube: x.y ?? null, spotify: x.s ?? null, lastfm: x.f ?? null, total: (x.y || 0) + (x.s || 0) + (x.f || 0), asOf: x.d || null }; });
+    const rows = ids.map((id) => { const x = D.stats[id] || {}; return { id, youtube: x.y ?? null, spotify: x.s ?? null, total: (x.y || 0) + (x.s || 0), asOf: x.d || null }; });
     const actual = rows.slice().sort((a, b) => b.total - a.total || (a.id < b.id ? -1 : 1)), rankOf = Object.fromEntries(actual.map((r, i) => [r.id, i + 1]));
     const n = ids.length; let diff = 0, exact = 0;
     order.forEach((id, i) => { const d = Math.abs(i + 1 - rankOf[id]); diff += d; if (d === 0) exact++; });
@@ -75,7 +75,7 @@
       R.plays++; R.scoreSum += score; order.forEach((id, i) => { const e = (R.songs[id] ||= { sum: 0, n: 0 }); e.sum += i + 1; e.n++; }); local.set("aos-local-ranks", L);
       agg = { plays: R.plays, avg_score: R.scoreSum / R.plays, avg_guess: Object.fromEntries(Object.entries(R.songs).map(([k, e]) => [k, e.sum / e.n])) };
     }
-    const missing = { youtube: 0, spotify: 0, lastfm: 0 }; rows.forEach((r) => { for (const k of Object.keys(missing)) if (r[k] === null) missing[k]++; });
+    const missing = { youtube: 0, spotify: 0 }; rows.forEach((r) => { for (const k of Object.keys(missing)) if (r[k] === null) missing[k]++; });
     return ok({ demo: false, score, exact, players: agg.plays, avgScore: Math.round(agg.avg_score), missing, asOf: rows.map((r) => r.asOf).filter(Boolean).sort().pop() || null,
       actual: actual.map((r, i) => ({ ...r, rank: i + 1, guess: order.indexOf(r.id) + 1, avgGuess: +(+(agg.avg_guess || {})[r.id] || order.indexOf(r.id) + 1).toFixed(1) })) });
   }

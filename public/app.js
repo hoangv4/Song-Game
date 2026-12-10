@@ -125,7 +125,9 @@
   const YT_BOOST = 1; // with previews levelled (see LOUD_TARGET), YouTube at the same slider position now matches them
   const gainOf = () => (S.songs[S.playing] && S.songs[S.playing].gain) || 1;
   const ytVol = () => Math.min(100, S.vol * 100 * YT_BOOST * gainOf());
-  const auVol = () => S.vol;
+  // previews play a bit under full level so YouTube clips (which cannot go above 100%) are not quieter than them
+  const PREVIEW_LEVEL = 0.65;
+  const auVol = () => S.vol * (audio === plainAudio ? PREVIEW_LEVEL : 1);
   function applyVol() { audio.volume = auVol(); audio.muted = S.muted; try { if (ytP && ytP.setVolume) { ytP.setVolume(ytVol()); S.muted ? ytP.mute() : ytP.unMute(); } } catch {} }
   async function playYT(i, ms, my, song, card, manual) {
     const fail = () => { stopYT(); card.classList.remove("active"); card.querySelector(".play").textContent = "▶"; if (S.token === my) markFail(card, "YouTube would not play this one"); return S.token === my; };
@@ -164,7 +166,7 @@
     const giveUp = async (why) => { if (S.token !== my) return false; markFail(card, why); await sleep(1800); if (S.token === my) { reset(); S.playing = -1; } return S.token === my; };
     if (song.yt && !song.preview) return playYT(i, ms, my, song, card, manual);
     if (!song.preview) return giveUp("No preview found for this song");
-    const g = (song.norm || 1) * (song.gain || 1);
+    const g = (song.norm || 1) * (song.gain || 1) * PREVIEW_LEVEL;
     const el = song.norm || song.gain > 1 ? boostAudio(g) : plainAudio; // levelled songs play through the gain stage
     if (el !== audio) { audio.pause(); audio = el; }
     audio.src = song.preview; audio.volume = auVol(); audio.muted = S.muted;
@@ -310,7 +312,7 @@
       <ol class="steps">
         <li><b>1</b><span>Pick a year. You hear its 10 most popular anime openings, one at a time, ${S.clipMs / 1000} seconds each. Click or press <kbd>Space</kbd> to skip ahead.</span></li>
         <li><b>2</b><span>Rank them: tap the song you think has the <em>most</em> streams first, then the next, down to #10. Tap ▶ on any card to hear 30 seconds again.</span></li>
-        <li><b>3</b><span>Lock it in. Real totals are YouTube views + Spotify streams + Last.fm plays. You score up to 100 points, losing points the further off each guess is.</span></li>
+        <li><b>3</b><span>Lock it in. Real totals are YouTube views + Spotify streams. You score up to 100 points, losing points the further off each guess is.</span></li>
       </ol>
       <div class="grades"><span class="grade S">S 95+</span><span class="grade A">A 85+</span><span class="grade B">B 70+</span><span class="grade C">C 50+</span><span class="grade D">D</span></div>
       <p class="keys"><kbd>Esc</kbd> pause menu · <kbd>Space</kbd> / <kbd>→</kbd> skip a clip · <kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd> main menu</p>`, back);
@@ -444,6 +446,13 @@
     const fmtP = (v) => (Math.round(v * 10) / 10) + "%";
     const cards = [...g.querySelectorAll(".card")], step = S.calm ? 0 : 110;
     cards.forEach((c, k) => setTimeout(() => { c.classList.add("shown"); const p = c.querySelector(".pct"); if (p) countUp(p, Math.round(+p.dataset.p * 10), 900, (v) => fmtP(v / 10)); }, 200 + k * step));
+    autoplayTop(idx[order[0].id]);
+  }
+  async function autoplayTop(i) { // the most saved song of the year starts playing on its own
+    const year = S.year, s = S.songs[i]; if (!s) return;
+    if (!s.preview && !s.yt) { const hit = await lookup(s); if (hit) { s.preview = hit.preview; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; } }
+    await sleep(S.calm ? 100 : 600);
+    if (S.phase === "votes" && S.year === year && S.playing < 0) play(i, FULL_MS, true);
   }
   async function showPicked(year) { // a year you already picked: straight to the current percentages
     const p = S.picks[year], byId = Object.fromEntries(AOS.list(year).map((x) => [x.id, x]));
@@ -574,7 +583,7 @@
       c.classList.add("ranked"); c.classList.toggle("exact", off === 0); c.classList.toggle("miss", worst >= 2 && off === worst);
       c.querySelector(".rank").textContent = r.rank;
       c.querySelector(".reveal").innerHTML = `<div class="total" data-n="${r.total ?? ""}">${fmt(r.total)}</div>
-        <div class="plat" title="YouTube ${short(r.youtube)} · Spotify ${short(r.spotify)} · Last.fm ${short(r.lastfm)}">YT ${short(r.youtube)} · Spotify ${short(r.spotify)} · FM ${short(r.lastfm)}</div>
+        <div class="plat" title="YouTube ${short(r.youtube)} · Spotify ${short(r.spotify)}">YT ${short(r.youtube)} · Spotify ${short(r.spotify)}</div>
         <div class="guess ${cls}" title="You put it #${r.guess}; it is really #${r.rank}. Players put it #${r.avgGuess} on average.">${off === 0 ? "Exact!" : `You said #${r.guess} <span class="d">${d > 0 ? "▲" : "▼"}${off}</span>`}<span class="avg"> · avg #${r.avgGuess}</span></div>`;
       const art = c.querySelector(".art"); art.querySelector(".tag")?.remove();
       if (worst >= 2 && off === worst) art.insertAdjacentHTML("beforeend", `<div class="tag miss">Biggest miss</div>`);
@@ -591,7 +600,7 @@
     const gr = grade(res.score), prevBest = S.scores[S.year];
     $("#hint").innerHTML = `<span class="scoreline"><span class="score-num"><span id="scoreNum">0</span><small>/100</small></span><span class="grade big ${gr}">${gr}</span>` +
       `<span>${res.exact}/${n} exact · ${near} off by one · players average ${res.avgScore}${saved ? ` · your result from ${esc(S.history[S.year].at)}` : prevBest != null && res.score > prevBest ? " · new best!" : ""}</span></span>` +
-      (res.demo ? `<br><span class="demo">DEMO numbers, not real</span>` : res.asOf ? `<br><small>Counts as of ${esc(res.asOf)} · total = YouTube + Spotify + Last.fm` + (missing.length ? ` · no count for ${esc(missing.join(", "))}` : "") + `</small>` : "");
+      (res.demo ? `<br><span class="demo">DEMO numbers, not real</span>` : res.asOf ? `<br><small>Counts as of ${esc(res.asOf)} · total = YouTube + Spotify` + (missing.length ? ` · no count for ${esc(missing.join(", "))}` : "") + `</small>` : "");
     if (!saved) { S.scores[S.year] = Math.max(S.scores[S.year] ?? 0, res.score); store.set("aos-rank-scores", S.scores); }
     setBar({ again: true, next: true }); refit();
     // cards flip in one by one from #1 down, numbers count up

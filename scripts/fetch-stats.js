@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Collects real play counts for one year and writes data/stats.json.
-//   YOUTUBE_API_KEY=... LASTFM_API_KEY=... node scripts/fetch-stats.js 2010
-// Sources:  YouTube views (official Data API) · Last.fm plays (official API) · Spotify streams (kworb.net page, or typed by hand)
+//   YOUTUBE_API_KEY=... node scripts/fetch-stats.js 2010
+// Sources:  YouTube views (official Data API) · Spotify streams (kworb.net page, or typed by hand)
 // Spotify and Apple Music offer no public play-count API, so Spotify needs `spotifyArtistId` in data/sources.json (see README), or enter streams manually in data/stats.json.
 const fs = require("fs");
 const path = require("path");
@@ -103,12 +103,6 @@ async function youtubeTop(song, src, key) {
   return { views: vids.reduce((a, v) => a + v.views, 0), videos: vids, videoId: top.id, url: "https://www.youtube.com/watch?v=" + top.id, channel: top.channel, videoTitle: top.title, pinned: !!pinned, method: "top5" };
 }
 
-async function lastfmPlays(song, src, key) {
-  const lf = src.lastfm || {};
-  const j = await getJSON("https://ws.audioscrobbler.com/2.0/?" + new URLSearchParams({ method: "track.getInfo", api_key: key, artist: lf.artist || song.artist, track: lf.track || song.title, autocorrect: "1", format: "json" }));
-  if (!j.track) return null;
-  return { plays: +j.track.playcount, listeners: +j.track.listeners, matched: `${j.track.artist.name} - ${j.track.name}` };
-}
 let spTok = null;
 const roma = (x) => norm(x).replace(/ou/g, "o").replace(/uu/g, "u").replace(/oo/g, "o"); // Kouji = Koji, Yuuki = Yuki
 const tokensOf = (x) => roma(x).split(" ").filter((t) => t.length > 1);
@@ -190,7 +184,7 @@ async function kworbStreams(song, src) { // kworb.net lists total streams per tr
   return { streams: best.n, trackName: best.name, matched: track ? `${track.name} - ${track.artists.map((a) => a.name).join(", ")}` : best.name, source: "kworb.net" };
 }
 
-async function fetchYear(year, { ytKey = process.env.YOUTUBE_API_KEY, lfKey = process.env.LASTFM_API_KEY, quiet = false, onProgress = () => {} } = {}) {
+async function fetchYear(year, { ytKey = process.env.YOUTUBE_API_KEY, quiet = false, onProgress = () => {} } = {}) {
   fs.mkdirSync(DATA, { recursive: true });
   today = new Date().toISOString().slice(0, 10);
   const stats = load(STATS_FILE), sources = load(SOURCES_FILE);
@@ -199,19 +193,20 @@ async function fetchYear(year, { ytKey = process.env.YOUTUBE_API_KEY, lfKey = pr
     const src = sources[song.id] || {}, cur = (stats[song.id] = stats[song.id] || {}), flags = [];
     if (song.spn != null) cur.spotify = { streams: +song.spn, manual: true, source: "typed in songs.js (spn)" }; // a Spotify count you looked up yourself
     // YouTube: keep the last top-5 total while YouTube refuses searches; a single-video stand-in is redone at the next refresh
-    for (const [name, fn] of [["youtube", async () => { if (song.yt5 && ytKey) { try { const r = await youtubeFixed(song, ytKey); if (r) return r; } catch (e) { if (!quiet) console.log("  youtube views failed for " + song.title + ": " + e.message); } } try { const r = await youtubeTop(song, src, ytKey); if (r) return r; } catch (e) { if (!quiet) console.log("  youtube top-5 failed for " + song.title + ": " + e.message); if (e.blocked && cur.youtube) return cur.youtube; } const one = ytKey && (await youtubeViews(song, src, ytKey, cur.youtube && cur.youtube.videoId)); return one && { ...one, method: "single" }; }], ["lastfm", () => lfKey && lastfmPlays(song, src, lfKey)], ["spotify", () => kworbStreams(song, src)]]) {
+    for (const [name, fn] of [["youtube", async () => { if (song.yt5 && ytKey) { try { const r = await youtubeFixed(song, ytKey); if (r) return r; } catch (e) { if (!quiet) console.log("  youtube views failed for " + song.title + ": " + e.message); } } try { const r = await youtubeTop(song, src, ytKey); if (r) return r; } catch (e) { if (!quiet) console.log("  youtube top-5 failed for " + song.title + ": " + e.message); if (e.blocked && cur.youtube) return cur.youtube; } const one = ytKey && (await youtubeViews(song, src, ytKey, cur.youtube && cur.youtube.videoId)); return one && { ...one, method: "single" }; }], ["spotify", () => kworbStreams(song, src)]]) {
       if (cur[name] && cur[name].manual) continue; // never overwrite numbers you typed by hand
       try { const r = await fn(); if (r) cur[name] = r; else if (!cur[name]) flags.push(name + ": none"); }
       catch (e) { if (e.notFound && cur[name] && !cur[name].manual) delete cur[name]; flags.push(name + ": " + e.message); }
     }
+    delete cur.lastfm; // Last.fm is no longer used (its API went paid)
     cur.asOf = today; cur.mv = 3; // mv 3 = YouTube = top 5 uploads added up
     const disk = load(STATS_FILE); disk[song.id] = cur; // save as we go (merged, so years fetched side by side don't overwrite each other)
     fs.writeFileSync(STATS_FILE, JSON.stringify(disk, null, 2));
     onProgress(rows.length + 1);
-    rows.push([song.title, cur.youtube && cur.youtube.views, cur.spotify && cur.spotify.streams, cur.lastfm && cur.lastfm.plays, [cur.youtube && cur.youtube.searched ? `CHECK video: ${cur.youtube.channel} | ${cur.youtube.videoTitle}` : "", cur.spotify && cur.spotify.matched ? `Spotify: ${cur.spotify.matched}` : ""].filter(Boolean).join(" ; "), flags.join("; ")]);
+    rows.push([song.title, cur.youtube && cur.youtube.views, cur.spotify && cur.spotify.streams, [cur.youtube && cur.youtube.searched ? `CHECK video: ${cur.youtube.channel} | ${cur.youtube.videoTitle}` : "", cur.spotify && cur.spotify.matched ? `Spotify: ${cur.spotify.matched}` : ""].filter(Boolean).join(" ; "), flags.join("; ")]);
   }
   if (!quiet) {
-    console.log(`\n${year}  (written to data/stats.json)\n` + "title | youtube | spotify | lastfm | notes");
+    console.log(`\n${year}  (written to data/stats.json)\n` + "title | youtube | spotify | notes");
     for (const r of rows) console.log(r.map((x) => x ?? "-").join(" | "));
     console.log("\nAnything marked CHECK came from an automatic YouTube search: confirm it is the official video, then pin it in data/sources.json as {\"<song id>\": {\"yt\": \"VIDEO_ID\"}}.");
   }
@@ -222,6 +217,6 @@ module.exports = { fetchYear };
 if (require.main === module) {
   const year = +process.argv[2];
   if (!AOS.BY_YEAR[year]) { console.error("usage: node scripts/fetch-stats.js <year>"); process.exit(1); }
-  if (!process.env.YOUTUBE_API_KEY && !process.env.LASTFM_API_KEY) console.error("No YOUTUBE_API_KEY / LASTFM_API_KEY found (put them in .env, see README). Continuing with Spotify/kworb only.");
+  if (!process.env.YOUTUBE_API_KEY) console.error("No YOUTUBE_API_KEY found (put it in .env, see README). Continuing with Spotify/kworb only.");
   fetchYear(year).catch((e) => { console.error(e); process.exit(1); });
 }

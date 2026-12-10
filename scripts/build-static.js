@@ -14,9 +14,9 @@ const num = (v) => (Number.isFinite(+v) && v !== null && v !== "" && +v >= 0 ? +
 const S = {};
 for (const y of AOS.allYears) for (const s of AOS.list(y)) {
   const x = stats[s.id]; if (!x) continue;
-  S[s.id] = { y: num(x.youtube && x.youtube.views), s: num(x.spotify && x.spotify.streams), f: num(x.lastfm && x.lastfm.plays), d: x.asOf || null };
+  S[s.id] = { y: num(x.youtube && x.youtube.views), s: num(x.spotify && x.spotify.streams), d: x.asOf || null };
 }
-const tot = (id) => (S[id] ? (S[id].y || 0) + (S[id].s || 0) + (S[id].f || 0) : 0);
+const tot = (id) => (S[id] ? (S[id].y || 0) + (S[id].s || 0) : 0); // total = YouTube + Spotify
 
 // which 10 songs each year plays (same rule as server.js)
 const yearsOf = (list) => list.map((y) => {
