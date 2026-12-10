@@ -12,7 +12,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
 
-  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.8), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: store.get("aos-mode", "save"), plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
+  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.45), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: store.get("aos-mode", "save"), plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
     clipMs: store.get("aos-clip", 10000), countdown: store.get("aos-countdown", true), calm: store.get("aos-calm", false), paused: false, info: null };
   if (!S.voter) { S.voter = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set("aos-voter", S.voter); } // one vote per year per browser; voting again changes it
   const SAVE = () => S.mode === "save";
@@ -368,7 +368,7 @@
   function settingsPanel(back) {
     const seg = [5000, 10000, 15000, 20000].map((ms) => `<button data-clip="${ms}" class="${S.clipMs === ms ? "on" : ""}">${ms / 1000}s</button>`).join("");
     openModal(`<h2 id="modalTitle">Settings</h2><p class="sub">Saved on this computer.</p>
-      <div class="setting"><label>Volume<small>YouTube clips are boosted to match the others</small></label><input id="setVol" type="range" min="0" max="100" value="${Math.round(S.vol * 100)}"></div>
+      <div class="setting"><label>Volume<small>Every song is levelled to the same loudness</small></label><input id="setVol" type="range" min="0" max="100" value="${Math.round(S.vol * 100)}"></div>
       <div class="setting"><label>Clip length<small>How long each opening plays the first time</small></label><div class="seg">${seg}</div></div>
       <div class="setting"><label>Countdown<small>3, 2, 1 before the first song</small></label><button class="toggle ${S.countdown ? "on" : ""}" data-t="countdown" aria-label="Countdown"></button></div>
       <div class="setting"><label>Reduce effects<small>Fewer animations, no sparkles or confetti</small></label><button class="toggle ${S.calm ? "on" : ""}" data-t="calm" aria-label="Reduce effects"></button></div>
