@@ -409,7 +409,7 @@
   function setBar(p) { // p: which buttons show
     if ($("#again").dataset.t0) $("#again").textContent = $("#again").dataset.t0;
     $("#skip").hidden = !p.skip; $("#clear").hidden = !p.clear; $("#lock").hidden = !p.lock; $("#again").hidden = !p.again; $("#next").hidden = !p.next;
-    $("#skipYear").hidden = !!p.next; updateBar(); // results already show "Next year"
+    updateBar();
   }
 
   async function openYear(year) {
@@ -866,7 +866,6 @@
   function updateBar() {
     const ys = YRS(), k = ys.indexOf(S.year);
     $("#prev").style.visibility = k > 0 ? "visible" : "hidden";
-    $("#skipYear").style.visibility = k < ys.length - 1 ? "visible" : "hidden";
     $("#next").textContent = k < ys.length - 1 ? "Next year →" : "All years";
     $("#mute").textContent = S.muted ? "Unmute" : "Mute";
     const v = $("#vol"); v.value = Math.round(S.vol * 100); v.style.setProperty("--p", v.value + "%");
@@ -934,7 +933,6 @@
   $("#again").addEventListener("click", () => openYear(S.year));
   $("#again").dataset.t0 = $("#again").textContent;
   $("#prev").addEventListener("click", () => { const ys = YRS(), k = ys.indexOf(S.year); if (k > 0) openOrResults(ys[k - 1]); }); // a year you finished opens on its results
-  $("#skipYear").addEventListener("click", () => { const ys = YRS(), k = ys.indexOf(S.year); if (k < ys.length - 1) openYear(ys[k + 1]); });
   $("#next").addEventListener("click", () => { const ys = YRS(), k = ys.indexOf(S.year); k < ys.length - 1 ? (SAVE() ? openOrResults : openYear)(ys[k + 1]) : renderMenu(); });
   $("#vol").addEventListener("input", (e) => {
     S.vol = e.target.value / 100; store.set("aos-vol", S.vol); const sv = $("#setVol"); if (sv && sv !== e.target) sv.value = e.target.value;
