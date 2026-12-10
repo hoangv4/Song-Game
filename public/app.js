@@ -20,41 +20,59 @@
   const plainAudio = new Audio();
   plainAudio.preload = "auto";
   let audio = plainAudio;
-  // songs with a "gain" in songs.js play through a second player wired into Web Audio, which can go louder than 100%
+  // Previews play through Web Audio: level gain (from the loudness measurement) -> compressor (tames spikes) -> limiter -> volume.
   let boost = null;
   function boostAudio(gain) {
     try {
       if (!boost) {
         const el = new Audio(); el.preload = "auto"; el.crossOrigin = "anonymous"; // needs CORS; iTunes and Deezer previews allow it
         const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        const g = ctx.createGain(); ctx.createMediaElementSource(el).connect(g); g.connect(ctx.destination);
-        boost = { el, ctx, g };
+        const g = ctx.createGain(), comp = ctx.createDynamicsCompressor(), lim = ctx.createDynamicsCompressor(), out = ctx.createGain();
+        comp.threshold.value = -20; comp.knee.value = 8; comp.ratio.value = 3; comp.attack.value = 0.008; comp.release.value = 0.25; // gentle: evens out loud choruses
+        lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.1; // catches sharp peaks
+        const makeup = ctx.createGain(); makeup.gain.value = 1.35; // win back the level the compressor takes off
+        ctx.createMediaElementSource(el).connect(g); g.connect(comp); comp.connect(makeup); makeup.connect(lim); lim.connect(out); out.connect(ctx.destination);
+        boost = { el, ctx, g, out };
       }
       boost.g.gain.value = gain; if (boost.ctx.state === "suspended") boost.ctx.resume();
       return boost.el;
     } catch { return plainAudio; }
   }
-  // Loudness levelling. Each 30s preview is downloaded once and measured (average loudness of its non-quiet parts);
-  // playback then applies gain = TARGET / measured, so loud masters are turned down and quiet ones up.
-  // TARGET is set a bit under typical YouTube loudness so YouTube clips no longer sound quieter than the rest.
-  const LOUD_TARGET = 0.17;
-  const loudCache = store.get("aos-loud", {});
-  let decodeCtx = null;
-  async function measureLoudness(song) {
-    if (!song.preview || song.norm || /youtube/.test(song.preview)) return;
-    if (loudCache[song.id]) { song.norm = loudCache[song.id]; return; }
-    try {
-      const buf = await (await fetch(song.preview, { signal: AbortSignal.timeout(20000) })).arrayBuffer(); // works only if the host allows it (iTunes/Deezer do)
-      decodeCtx ||= new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
-      const ab = await decodeCtx.decodeAudioData(buf);
-      const ch = [...Array(ab.numberOfChannels)].map((_, i) => ab.getChannelData(i)), blk = Math.floor(ab.sampleRate * 0.4), rms = [];
-      for (let i = 0; i + blk <= ch[0].length; i += blk) { let sum = 0, n = 0; for (const c of ch) for (let j = i; j < i + blk; j += 4) { sum += c[j] * c[j]; n++; } rms.push(Math.sqrt(sum / n)); }
-      const loud = rms.filter((r) => r > 0.02); // ignore silence / quiet intros
-      if (!loud.length) return;
-      const level = Math.sqrt(loud.reduce((a, r) => a + r * r, 0) / loud.length);
-      song.norm = Math.max(0.2, Math.min(3, LOUD_TARGET / level));
-      loudCache[song.id] = +song.norm.toFixed(3); store.set("aos-loud", loudCache);
-    } catch {} // could not read it: plays at normal volume
+  // Loudness levelling ("equalizer"). Each preview is downloaded once and its loudness measured the way streaming services do
+  // (K-weighted, gated LUFS, ITU-R BS.1770); playback gain then brings every song to LUFS_TARGET. YouTube clips use the loudness
+  // YouTube itself reports for the video (YT_DB, in dB relative to YouTube's -14 LUFS reference), applied through the player volume.
+  const LUFS_TARGET = -18;
+  const lufsCache = store.get("aos-lufs", {});
+  const YT_DB = {"JGOisoq3OrE":7.53,"dl02DjVuT7Y":5.55,"61EVrkQhews":-5.77,"U6K0GLFY5EM":7.92,"v_q14nyUuGM":2.23,"RuvVhffqrlU":-0.68,"5RI_z9o1aMw":-0.69,"IG7yZ33ILbs":3.06,"pvJB6RuK4Nc":3.47,"zaVhC9ziJQ0":1.36,"bqpEAIVqT6M":6.98,"frsTkfJiLE0":4.01,"MonKYx6Aahc":8.28,"609S3Uj9Ja8":4.87,"z9JZB08qy44":-6.52,"Jsc6bPHe4tM":8.51,"GYWlEYyoq4c":4.88,"yR2bVIJ1Rbk":2.84,"d72xneKSB78":6.81,"q1aq9GEHR8Q":-5.87,"KlK-3a6aX5o":3.23,"E8lBgVwUkeo":-4.62,"TEZ607s_1b4":7.81,"pkwO51Nx6Gc":-5.31,"TApFCt9m0ug":-5.3,"Kg6q8TSGeKI":4.97,"IA-4pZs236A":-4.12,"lYUAoDjhDg8":6.39,"o7sZWSVH37g":-1.26,"qDE4pm6yiHM":7.83,"8QJ8KNdhkiA":2.89,"KIXRGDFiWyY":2.49,"jI1WY6v644w":5.11,"6SDH4ZObIMo":0.07,"zZdlz_iVc7E":3.06,"12-Am8NVTfg":-7.83,"qM8wxM_mcRw":-8.45,"VOO7fDK9PPE":3.51,"a-V1MZX8Sa4":5.8,"_eVKbvIxXb0":-2.68,"AYhIPAs8JTU":1.14,"TZvWzlRXm4s":-12.68,"_ykSNapZAVE":5.63,"DciQbke3Rco":7.16,"O45qa_z1DCQ":-0.07,"kc6UG5uN8To":6.19,"2bZBr6MsQDE":-7.35,"-VGQrbaisrc":-4.9,"Z_NjqQGuYlk":5.51};
+  const ytLufs = (id) => -14 + Math.min(0, YT_DB[id] ?? 0); // YouTube turns loud videos down to -14, but never turns quiet ones up
+  async function lufsOf(buf) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const ab = await new OAC(1, 44100, 44100).decodeAudioData(buf);
+    const ctx = new OAC(ab.numberOfChannels, ab.length, ab.sampleRate), src = ctx.createBufferSource(); src.buffer = ab;
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 38; hp.Q.value = 0.5;
+    const sh = ctx.createBiquadFilter(); sh.type = "highshelf"; sh.frequency.value = 1500; sh.gain.value = 4;
+    src.connect(hp); hp.connect(sh); sh.connect(ctx.destination); src.start();
+    const k = await ctx.startRendering(), ch = [...Array(k.numberOfChannels)].map((_, i) => k.getChannelData(i));
+    const blk = Math.round(k.sampleRate * 0.4), hop = Math.round(k.sampleRate * 0.1), ms = [];
+    for (let i = 0; i + blk <= k.length; i += hop) { let z = 0; for (const c of ch) { let q = 0; for (let j = i; j < i + blk; j += 2) q += c[j] * c[j]; z += q / (blk / 2); } ms.push(z); }
+    const L = (z) => -0.691 + 10 * Math.log10(z), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+    const abs = ms.filter((z) => L(z) > -70); if (!abs.length) return null;
+    const rel = L(mean(abs)) - 10, g = abs.filter((z) => L(z) > rel);
+    return L(mean(g.length ? g : abs));
+  }
+  function setNorm(song) { if (song.lufs != null) song.norm = Math.max(0.15, Math.min(4, Math.pow(10, (LUFS_TARGET - song.lufs) / 20))); }
+  const measuring = {};
+  function measureLoudness(song) {
+    if (!song.preview || song.lufs != null || /youtube/.test(song.preview)) return Promise.resolve();
+    const key = song.preview;
+    if (lufsCache[key] != null) { song.lufs = lufsCache[key]; setNorm(song); return Promise.resolve(); }
+    return (measuring[key] ||= (async () => {
+      try {
+        const buf = await (await fetch(key, { signal: AbortSignal.timeout(20000) })).arrayBuffer(); // works only if the host allows it (iTunes/Deezer do)
+        const v = await lufsOf(buf); if (v == null || !isFinite(v)) return;
+        lufsCache[key] = +v.toFixed(2); store.set("aos-lufs", lufsCache);
+      } catch {} // could not read it: plays at normal volume
+    })()).then(() => { if (lufsCache[key] != null && song.preview === key) { song.lufs = lufsCache[key]; setNorm(song); } });
   }
   const wakeAudio = () => { try { if (boost && boost.ctx.state === "suspended") boost.ctx.resume(); } catch {} };
 
@@ -141,31 +159,46 @@
   }
   // YouTube clips come out quieter than iTunes/Deezer previews, so they play YT_BOOST louder.
   // YouTube cannot go past 100, so above that point the previews are held back instead, keeping the two balanced.
-  const YT_BOOST = 1; // with previews levelled (see LOUD_TARGET), YouTube at the same slider position now matches them
-  const gainOf = () => (S.songs[S.playing] && S.songs[S.playing].gain) || 1;
-  const ytVol = () => Math.min(100, S.vol * 100 * YT_BOOST * gainOf());
+  const YT_BOOST = 1; // extra trim for YouTube if it ever sounds off against the levelled previews
+  const ytNow = () => S.songs[S.playing] || {};
+  // player volume that brings this video to LUFS_TARGET (capped at 100: very quiet uploads can only be turned up so far)
+  const ytVol = () => { const s = ytNow(); return Math.min(100, S.vol * 100 * YT_BOOST * Math.pow(10, (LUFS_TARGET - ytLufs(s.yt)) / 20) * (s.yt in YT_DB ? 1 : s.gain || 1)); };
   // previews play a bit under full level so YouTube clips (which cannot go above 100%) are not quieter than them
   const PREVIEW_LEVEL = 0.65;
   const auVol = () => S.vol * (audio === plainAudio ? PREVIEW_LEVEL : 1);
-  function applyVol() { audio.volume = auVol(); audio.muted = S.muted; try { if (ytP && ytP.setVolume) { ytP.setVolume(ytVol()); S.muted ? ytP.mute() : ytP.unMute(); } } catch {} }
+  function setAuVol(v) { if (boost && audio === boost.el) { audio.volume = 1; boost.out.gain.value = v; } else audio.volume = v; }
+  function applyVol() { setAuVol(auVol()); audio.muted = S.muted; try { if (ytP && ytP.setVolume) { ytP.setVolume(ytVol()); S.muted ? ytP.mute() : ytP.unMute(); } } catch {} }
   async function playYT(i, ms, my, song, card, manual) {
     const fail = () => { stopYT(); card.classList.remove("active"); card.querySelector(".play").textContent = "▶"; if (S.token === my) markFail(card, "YouTube would not play this one"); return S.token === my; };
+    let from = 0;
     try {
       const pl = await ytPlayer(); if (S.token !== my) return false;
-      const from = manual ? song.pos || song.start || 0 : song.start || 0, pre = ytPre && ytPre.ready && ytPre.id === song.yt;
+      from = manual ? song.pos || song.start || 0 : song.start || 0; const pre = ytPre && ytPre.ready && ytPre.id === song.yt;
       ytPreTok++; ytPre = null; ytErr = false; $("#ytbox").classList.remove("pre"); $("#ytbox").hidden = false; applyVol();
       if (pre) { ytState = -1; pl.seekTo(from, true); pl.playVideo(); } // already buffered: just start it
       else { ytState = -1; pl.loadVideoById({ videoId: song.yt, startSeconds: from }); }
-      const w0 = performance.now();
-      while (S.token === my && ytState !== 1 && !ytErr && performance.now() - w0 < 9000) await sleep(80);
+      // Wait for the song itself, not an ad: during an ad the video's own clock stands still (or reports the ad's time, which
+      // starts below the clip's start point), so the clip only counts once the video's time is moving from its start point.
+      const w0 = performance.now(), cur = () => { try { return ytP.getCurrentTime() || 0; } catch { return 0; } };
+      let last = null, started = false;
+      while (S.token === my && !ytErr) {
+        const t = cur();
+        if (ytState === 1 && t >= from - 0.5) { if (last != null && t > last + 0.02 && t - last < 2) { started = true; break; } last = t; } else last = null;
+        if (performance.now() - w0 > (ytState === -1 ? 9000 : 90000)) break; // nothing at all after 9s: blocked; otherwise allow for ads
+        await sleep(80);
+      }
       if (S.token !== my) return false;
-      if (ytState !== 1) return fail(); // embedding blocked or never started: skip it
+      if (!started) return fail(); // embedding blocked or never started: skip it
     } catch { return fail(); }
-    const t0 = performance.now();
-    let t0b = t0;
-    while (S.token === my && performance.now() - t0b < ms) {
-      if (S.paused) { const p0 = performance.now(); try { ytP.pauseVideo(); } catch {} while (S.paused && S.token === my) await sleep(100); if (S.token !== my) return false; try { ytP.playVideo(); } catch {} t0b += performance.now() - p0; }
-      const left = ms - (performance.now() - t0b); setProg(card, 1 - left / ms);
+    // clip time = how far the song itself has played, so ads, buffering and pauses never eat into it
+    let played = 0, last = null;
+    while (S.token === my && played < ms) {
+      if (S.paused) { try { ytP.pauseVideo(); } catch {} while (S.paused && S.token === my) await sleep(100); if (S.token !== my) return false; try { ytP.playVideo(); } catch {} last = null; }
+      if (ytState === 0) break; // the video ended early
+      let t = 0; try { t = ytP.getCurrentTime() || 0; } catch {}
+      if (last != null && ytState === 1 && t >= from - 0.5 && t > last && t - last < 1) played += (t - last) * 1000; // small forward steps only
+      last = t;
+      const left = ms - played; setProg(card, Math.min(1, played / ms));
       try { ytP.setVolume(ytVol() * Math.min(1, left / 400)); } catch {}
       await sleep(60);
     }
@@ -187,10 +220,11 @@
     const giveUp = async (why) => { if (S.token !== my) return false; markFail(card, why); await sleep(1800); if (S.token === my) { reset(); S.playing = -1; } return S.token === my; };
     if (song.yt && !song.preview) return playYT(i, ms, my, song, card, manual);
     if (!song.preview) return giveUp("No preview found for this song");
-    const g = (song.norm || 1) * (song.gain || 1) * PREVIEW_LEVEL;
-    const el = song.norm || song.gain > 1 ? boostAudio(g) : plainAudio; // levelled songs play through the gain stage
+    if (song.lufs == null) { await Promise.race([measureLoudness(song), sleep(1500)]); if (S.token !== my) return false; } // usually already measured
+    const g = song.norm ? song.norm : (song.gain || 1) * PREVIEW_LEVEL;
+    const el = song.norm || song.gain > 1 ? boostAudio(g) : plainAudio; // measured songs play through the level + compressor chain
     if (el !== audio) { audio.pause(); audio = el; }
-    audio.src = song.preview; audio.volume = auVol(); audio.muted = S.muted;
+    audio.src = song.preview; setAuVol(auVol()); audio.muted = S.muted;
     try {
       await new Promise((ok, no) => { audio.onloadedmetadata = ok; audio.onerror = () => no(new Error("load")); setTimeout(() => no(new Error("timeout")), 25000); audio.load(); });
       audio.currentTime = manual ? song.pos || 0 : song.start || 0; await audio.play();
@@ -212,7 +246,7 @@
     while (S.token === my && !audio.ended && (manual || performance.now() - t0 < ms)) {
       if (S.paused) { const p0 = performance.now(); audio.pause(); while (S.paused && S.token === my) await sleep(100); if (S.token !== my) return false; try { await audio.play(); } catch {} t0 += performance.now() - p0; }
       if (manual) setProg(card, audio.duration ? audio.currentTime / audio.duration : 0); // plays to the end of the preview
-      else { setProg(card, Math.min(1, (performance.now() - t0) / ms)); audio.volume = auVol() * Math.min(1, (ms - (performance.now() - t0)) / 400); } // fade out
+      else { setProg(card, Math.min(1, (performance.now() - t0) / ms)); setAuVol(auVol() * Math.min(1, (ms - (performance.now() - t0)) / 400)); } // fade out
       await sleep(60);
     }
     if (S.token !== my) return false;
@@ -417,7 +451,7 @@
       }
       $("#hint").textContent = `Listening ${i + 1} / ${S.songs.length} · click anywhere to skip` + (S.songs[i].preview ? "" : S.songs[i].yt ? " · via YouTube" : "");
       prefetch(i + 1);
-      const playing = play(i, S.clipMs, false); preloadYT(S.songs[i + 1]);
+      const playing = play(i, S.clipMs, false); preloadYT(S.songs[i + 1]); if (S.songs[i + 1]) measureLoudness(S.songs[i + 1]);
       const ok = await playing;
       if (S.year !== year || S.phase !== "listen") return;
       if (!ok) { if (S.skipping) { S.skipping = false; continue; } return; }
