@@ -270,6 +270,11 @@
     selectMM(0);
   }
   function selectMM(k) { const b = [...document.querySelectorAll("#mainMenu .mm")]; b.forEach((x, i) => x.classList.toggle("sel", i === k)); S.mmSel = k; }
+  function resetPicks(btn) { // first click asks, second click clears
+    if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = "Click again to confirm"; return; }
+    S.picks = {}; store.set("aos-picks", {}); store.set("aos-ult", null); btn.textContent = "Done"; btn.disabled = true; toast("Your saved songs were reset.");
+    if (S.phase === "menu") renderMenu(); if (S.phase === "title") renderTitle();
+  }
   function playFromStart() { const y = YRS()[0]; (SAVE() ? openOrResults : openYear)(y); } // Play always starts on the first year
   async function randomYear() {
     const info = S.info || (await fetchYears());
@@ -285,11 +290,11 @@
     const decades = {}; info.years.forEach((y) => (decades[Math.floor(L(y.year) / 10) * 10] ||= []).push(y));
     let k = 0;
     $("#years").innerHTML = Object.entries(decades).map(([d, ys]) => `<section class="decade"><h3>${d}s</h3><div class="years" role="list">` + ys.map((y) => { const sc = SAVE() ? null : S.scores[y.year], pk = SAVE() && S.picks[y.year], pks = pk && AOS.list(y.year).find((x) => x.id === pk.id);
-      const sub = pk ? "saved: " + esc(pks ? pks.title : "?") : y.ready ? (sc != null ? "best " + sc + "/100" : y.count + " songs") : (info.fetching || []).includes(y.year) ? `fetching ${(info.progress || {})[y.year] || 0}/${y.count}…` : "numbers pending";
+      const sub = pk ? "saved: " + esc(pks ? pks.title : "?") : y.ready ? (sc != null ? "best " + sc + "/100" : "") : (info.fetching || []).includes(y.year) ? `fetching ${(info.progress || {})[y.year] || 0}/${y.count}…` : "numbers pending";
       return `<button class="year-btn ${sc != null || pk ? "done" : ""}" style="--k:${k++}" data-y="${y.year}" ${y.ready ? "" : "disabled"} role="listitem">${L(y.year)}<small>${sub}</small>` +
         (sc != null ? `<span class="grade ${grade(sc)}">${grade(sc)}</span><span class="meter" style="width:${sc}%"></span>` : "") + `</button>`; }).join("") + `</div></section>`).join("");
     const played = info.years.filter((y) => (SAVE() ? S.picks[y.year] : S.scores[y.year] != null)).length;
-    $("#yearsSummary").textContent = `${played} of ${info.years.length} ${SAVE() ? "picked" : "played"}`;
+    $("#yearsSummary").innerHTML = `${played} of ${info.years.length} ${SAVE() ? "picked" : "played"}` + (SAVE() && played ? ` <button class="btn ghost danger small" id="yearsReset">Reset picks</button>` : "");
     // while the server is still collecting numbers, refresh every few seconds so years unlock by themselves
     clearTimeout(S.menuPoll);
     if ((info.fetching || []).length || info.years.some((y) => !y.ready && !info.help)) S.menuPoll = setTimeout(() => { if (S.phase === "menu") renderMenu(); }, (info.fetching || []).length ? 3000 : 15000);
@@ -320,6 +325,7 @@
       <div class="setting"><label>Countdown<small>3, 2, 1 before the first song</small></label><button class="toggle ${S.countdown ? "on" : ""}" data-t="countdown" aria-label="Countdown"></button></div>
       <div class="setting"><label>Reduce effects<small>Fewer animations, no sparkles or confetti</small></label><button class="toggle ${S.calm ? "on" : ""}" data-t="calm" aria-label="Reduce effects"></button></div>
       <div class="setting"><label>Your name<small>Optional. Saved with your picks so the host can see who voted</small></label><input id="setName" type="text" maxlength="30" placeholder="Anonymous" value="${esc(S.name)}"></div>
+      <div class="setting"><label>Reset saved songs<small>Clears the song you saved in every year (Save one song) and your Ultimate Last One</small></label><button class="btn danger" id="resetPicks">Reset</button></div>
       <div class="setting"><label>Reset scores<small>Clears your best scores, saved results and stats</small></label><button class="btn danger" id="resetScores">Reset</button></div>`, back);
   }
   function howPanel(back) {
@@ -720,6 +726,7 @@
   // ---------- events ----------
   $("#years").addEventListener("click", (e) => { const b = e.target.closest("[data-y]"); if (b && !b.disabled) (SAVE() ? openOrResults : openYear)(+b.dataset.y); });
   $("#toTitle").addEventListener("click", renderTitle);
+  $("#yearsSummary").addEventListener("click", (e) => { if (e.target.id === "yearsReset") resetPicks(e.target); });
   $("#menuBtn").addEventListener("click", pauseMenu);
   const mmAct = { play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
   $("#statsBack").addEventListener("click", renderTitle);
@@ -746,6 +753,7 @@
     if (c) { S.clipMs = +c.dataset.clip; store.set("aos-clip", S.clipMs); c.parentElement.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === c)); }
     const t = e.target.closest("[data-t]");
     if (t) { const k = t.dataset.t; S[k] = !S[k]; store.set("aos-" + k, S[k]); t.classList.toggle("on", S[k]); if (k === "calm") applyCalm(); }
+    if (e.target.id === "resetPicks") resetPicks(e.target);
     if (e.target.id === "resetScores") {
       if (e.target.dataset.armed) { S.scores = {}; S.history = {}; S.plays = {}; store.set("aos-rank-scores", S.scores); store.set("aos-history", {}); store.set("aos-plays", {}); e.target.textContent = "Done"; e.target.disabled = true; toast("Scores reset."); }
       else { e.target.dataset.armed = 1; e.target.textContent = "Click again to confirm"; }

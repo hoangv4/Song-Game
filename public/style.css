@@ -388,3 +388,5 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 @media (max-width: 640px) { .duel { grid-template-columns: 1fr; } .vs { font-size: 36px; } }
 
 .ytbox.pre { opacity: 0; pointer-events: none; }
+.btn.small { font-size: 13px; padding: 4px 12px; margin-left: 10px; vertical-align: middle; }
+.year-btn small:empty { display: none; }
