@@ -103,3 +103,34 @@ $$;
 
 revoke all on public.ultimate from anon, authenticated;
 grant execute on function public.cast_ultimate(text, text, int, text), public.ultimate_counts() to anon;
+
+-- the same song in the most years. Only names and song ids come back, never other players' ids.
+create or replace function public.ultimate_matches(p_voter text)
+returns table(name text, same int, common int, songs text[], champ text)
+language sql security definer set search_path = public stable as $$
+  select (array_agg(o.name order by o.at desc))[1] as name,
+         (count(*) filter (where o.song_id = m.song_id))::int as same,
+         count(*)::int as common,
+         array_agg(o.song_id order by o.year) filter (where o.song_id = m.song_id) as songs,
+         (select u.song_id from ultimate u where u.voter = o.voter) as champ
+  from votes m
+  join votes o on o.year = m.year and o.voter <> m.voter
+  where m.voter = p_voter
+  group by o.voter
+  having count(*) filter (where o.song_id = m.song_id) > 0
+  order by same desc, common asc
+  limit 5;
+$$;
+revoke all on function public.ultimate_matches(text) from public, anon, authenticated;
+grant execute on function public.ultimate_matches(text) to anon;
+
+-- a name typed at the end of Ultimate Last One is added to that player's earlier picks too
+create or replace function public.set_name(p_voter text, p_name text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_voter !~ '^[A-Za-z0-9_-]{8,64}$' then raise exception 'bad player id'; end if;
+  update votes set name = left(coalesce(p_name, ''), 30) where voter = p_voter;
+  update ultimate set name = left(coalesce(p_name, ''), 30) where voter = p_voter;
+end $$;
+revoke all on function public.set_name(text, text) from public, anon, authenticated;
+grant execute on function public.set_name(text, text) to anon;

@@ -280,6 +280,23 @@ const server = http.createServer(async (req, res) => {
       for (const v of Object.values(ult)) { counts[v.id] = (counts[v.id] || 0) + 1; total++; runs += v.runs || 1; }
       return json(res, 200, { counts, total, runs });
     }
+    if (u.pathname === "/api/name" && req.method === "POST") { // a name typed later is added to the player's earlier picks
+      const { voter, name } = JSON.parse((await readBody(req)) || "{}");
+      if (typeof voter !== "string" || !/^[\w-]{8,64}$/.test(voter)) return json(res, 400, { error: "bad player id" });
+      const n = String(name || "").slice(0, 30);
+      for (const m of Object.values(votes)) if (m[voter]) m[voter].name = n;
+      if (ult[voter]) ult[voter].name = n;
+      dirtyV = true; return json(res, 200, { ok: true });
+    }
+    if (u.pathname === "/api/matches") { // players whose "Save one song" picks are most like this player's
+      const me = u.searchParams.get("voter") || "", by = {};
+      for (const [y, m] of Object.entries(votes)) { const mine = m[me]; if (!mine) continue;
+        for (const [v, o] of Object.entries(m)) { if (v === me) continue; const e = (by[v] ||= { name: "", same: 0, common: 0, songs: [], at: "" });
+          e.common++; if (o.id === mine.id) { e.same++; e.songs.push(o.id); } if ((o.at || "") >= e.at) { e.at = o.at || ""; e.name = o.name || ""; } } }
+      const list = Object.entries(by).filter(([, e]) => e.same > 0).sort(([, a], [, b]) => b.same - a.same || a.common - b.common).slice(0, 5)
+        .map(([v, e]) => ({ name: e.name, same: e.same, common: e.common, songs: e.songs, champ: (ult[v] && ult[v].id) || null }));
+      return json(res, 200, { matches: list });
+    }
     if (u.pathname === "/api/votes") {
       const y = u.searchParams.get("year");
       if (y) return json(res, 200, tally(+y));

@@ -558,6 +558,7 @@
       <nav class="main-menu ult-menu">
         <button class="mm" data-u="recap"><i>☰</i><span>Recap<small>The song you saved from every year</small></span></button>
         <button class="mm primary" data-u="start"><i>♛</i><span>Ultimate Last One<small>Keep one of two until only your best song is left</small></span></button>
+        ${lastRun() ? `<button class="mm" data-u="results"><i>★</i><span>Your results<small>Your top songs, share them, see who you match with</small></span></button>` : ""}
         <button class="mm" data-u="menu"><i>⌂</i><span>Return to menu<small>Back to the main menu</small></span></button>
       </nav>`);
     if (fresh && !S.calm) confetti(90);
@@ -571,7 +572,7 @@
       <div class="ult-actions"><button class="btn primary" data-u="start">Ultimate Last One ♛</button><button class="btn ghost" data-u="menu">Return to menu</button></div>`);
   }
   // U: { round, cur: song ids still to play this round, next: winners so far, champ }
-  function ultNew() { const U = { round: 1, cur: shuffle(ULT_YEARS().map((y) => pickedSong(y)).filter(Boolean).map((s) => s.id)), next: [], champ: null }; store.set("aos-ult", U); return U; }
+  function ultNew() { const U = { round: 1, cur: shuffle(ULT_YEARS().map((y) => pickedSong(y)).filter(Boolean).map((s) => s.id)), next: [], champ: null, out: [] }; store.set("aos-ult", U); return U; }
   function ultStart(again) {
     let U = store.get("aos-ult", null);
     const ok = U && !U.champ && [...U.cur, ...U.next].every((id) => songById(id));
@@ -582,7 +583,7 @@
     const U = S.ult;
     if (U.cur.length === 1) U.next.push(U.cur.shift()); // odd one out: straight through to the next round
     if (!U.cur.length) {
-      if (U.next.length <= 1) { U.champ = U.next[0] || null; store.set("aos-ult", U); return ultChampion(); }
+      if (U.next.length <= 1) { U.champ = U.next[0] || null; store.set("aos-ult", U); store.set("aos-ult-last", { champ: U.champ, out: U.out || [], at: Date.now() }); return ultChampion(); }
       U.round++; U.cur = shuffle(U.next); U.next = [];
     }
     store.set("aos-ult", U); ultDuel();
@@ -604,6 +605,7 @@
     if (S.phase !== "duel") return;
     const U = S.ult, win = U.cur[i]; S.phase = "duel-anim"; stopAudio();
     const sides = document.querySelectorAll("#ult .side"); sides.forEach((x, k) => x.classList.add(k === i ? "keep" : "out"));
+    (U.out ||= []).push({ id: U.cur[1 - i], round: U.round, left: U.cur.length + U.next.length }); // who went out, and when: gives the final ranking
     U.next.push(win); U.cur.splice(0, 2); store.set("aos-ult", U);
     setTimeout(ultStep, S.calm ? 150 : 650);
   }
@@ -613,7 +615,7 @@
     ultScreen(`<div class="ult-head"><h2 class="ult-title">Ultimate Last One</h2><p class="ult-sub">Your last one standing · ${L(s.year)}</p></div>
       <div class="champ">${cardHTML(s, 0)}</div>
       <h3 class="ult-title small">Global ultimate rankings</h3><p class="ult-sub" id="ultTotal">Loading…</p><ol class="ult-rank" id="ultRank"></ol>
-      <div class="ult-actions"><button class="btn primary" data-u="restart">Play again</button><button class="btn ghost" data-u="recap">Recap</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
+      <div class="ult-actions"><button class="btn primary" data-u="results">Your results &amp; share →</button><button class="btn ghost" data-u="matches">Who you match with</button><button class="btn ghost" data-u="restart">Play again</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
     S.songs = [s]; lookup(s).then((hit) => { if (hit) { s.preview = hit.preview; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; } });
     if (!S.calm) confetti(120);
     let res = { counts: {}, total: 0, runs: 0 };
@@ -623,9 +625,106 @@
     $("#ultTotal").textContent = `${(res.runs || tot).toLocaleString("en-US")} completed · ${tot.toLocaleString("en-US")} ${tot === 1 ? "player" : "players"}`;
     $("#ultRank").innerHTML = rows.map(({ s: x, n }, k) => `<li class="${x.id === s.id ? "mine" : ""}"><b>#${k + 1}</b><img src="${esc(x.cover || x.mal || "")}" alt="" referrerpolicy="no-referrer"><span><em>${esc(x.title)}</em><small>${esc(x.artist)} · ${esc(x.anime)} · ${L(x.year)}</small></span><i>${tot ? Math.round((1000 * n) / tot) / 10 : 0}%</i></li>`).join("") || "<li>No results yet.</li>";
   }
+  // ---------- after Ultimate Last One: your results (and sharing them), then who your picks match ----------
+  const lastRun = () => { const R = store.get("aos-ult-last", null); return R && songById(R.champ) ? R : null; };
+  function finalOrder() { // champion first, then the songs that lasted longest
+    const R = lastRun(); if (!R) return [];
+    const out = (R.out || []).slice().reverse().map((o) => ({ s: songById(o.id), round: o.round })).filter((x) => x.s);
+    return [{ s: songById(R.champ), round: null }, ...out];
+  }
+  const medal = (k) => ["gold", "silver", "bronze", "bronze"][k] || "";
+  const placeName = (k) => ["Champion", "Runner-up", "Semi-final", "Semi-final"][k] || `#${k + 1}`;
+  function renderResults() {
+    const list = finalOrder(); if (!list.length) return renderDone();
+    S.phase = "results";
+    const podium = list.slice(0, 4).map(({ s }, k) => `<div class="pod ${medal(k)}${k === 0 ? " first" : ""}"><div class="pplace">${k === 0 ? "♛ " : ""}${placeName(k)}</div><div class="part"><img src="${esc(s.cover || s.mal || "")}" alt="" referrerpolicy="no-referrer"></div><b>${esc(s.title)}</b><span>${esc(s.artist)}</span><small>${esc(s.anime)} · ${L(s.year)}</small></div>`).join("");
+    const rest = list.slice(4, 10).map(({ s, round }, k) => `<li><b>#${k + 5}</b><img src="${esc(s.cover || s.mal || "")}" alt="" referrerpolicy="no-referrer"><span><em>${esc(s.title)}</em><small>${esc(s.artist)} · ${esc(s.anime)} · ${L(s.year)}</small></span><i>out in round ${round}</i></li>`).join("");
+    ultScreen(`<div class="ult-head"><h2 class="ult-title">Your results</h2><p class="ult-sub">Ultimate Last One · ${list.length} songs</p></div>
+      <div class="podium">${podium}</div>
+      ${rest ? `<h3 class="ult-title small">Also made it far</h3><ol class="ult-rank">${rest}</ol>` : ""}
+      <div class="share-box name-box"><p>Your name</p><small>Optional. Shown to other players on "Who you match with" instead of "Anonymous player".</small>
+        <form class="name-form" data-u-form="name"><input id="endName" type="text" maxlength="30" placeholder="Anonymous" value="${esc(S.name)}" autocomplete="nickname"><button class="btn primary" type="submit">Save name</button></form></div>
+      <div class="share-box"><p>Share your results</p><div class="ult-actions">
+        <button class="btn primary" data-u="share">Share image</button><button class="btn ghost" data-u="download">Download image</button><button class="btn ghost" data-u="copy">Copy as text</button></div></div>
+      <div class="ult-actions"><button class="btn primary" data-u="matches">Who you match with →</button><button class="btn ghost" data-u="restart">Play again</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
+  }
+  const siteUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
+  function resultsText() {
+    const l = finalOrder();
+    return [`My BakaBeats Ultimate Last One ♛`, ...l.slice(0, 5).map(({ s }, k) => `${k === 0 ? "♛" : "#" + (k + 1)} ${s.title} – ${s.artist} (${s.anime}, ${L(s.year)})`), `Play: ${siteUrl()}`].join("\n");
+  }
+  async function copyResults(btn) {
+    try { await navigator.clipboard.writeText(resultsText()); btn.textContent = "Copied!"; } catch { toast("Could not copy. Your browser blocked it."); }
+  }
+  const loadImg = (src) => new Promise((ok) => { if (!src) return ok(null); const i = new Image(); i.crossOrigin = "anonymous"; i.referrerPolicy = "no-referrer";
+    i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src + (src.includes("?") ? "&" : "?") + "share=1"; }); // separate URL: a copy cached without CORS would block the canvas
+  async function resultsImage() {
+    const l = finalOrder().slice(0, 5), W = 1080, H = 1350, c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+    try { await document.fonts.load('60px "Bebas Neue"'); await document.fonts.load('600 30px Inter'); } catch {}
+    const imgs = await Promise.all(l.map(({ s }) => loadImg(s.cover || s.mal)));
+    const bg = x.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#0c2440"); bg.addColorStop(1, "#040b16"); x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    const glow = x.createRadialGradient(W / 2, 470, 40, W / 2, 470, 520); glow.addColorStop(0, "rgba(255,200,80,.28)"); glow.addColorStop(1, "rgba(255,200,80,0)"); x.fillStyle = glow; x.fillRect(0, 0, W, H);
+    const cover = (img, X, Y, S) => { x.save(); x.beginPath(); x.roundRect(X, Y, S, S, S * 0.06); x.clip(); x.fillStyle = "#000"; x.fillRect(X, Y, S, S);
+      if (img) { const r = Math.max(S / img.width, S / img.height), w = img.width * r, h = img.height * r; x.drawImage(img, X + (S - w) / 2, Y + (S - h) / 2, w, h); } x.restore(); };
+    const fit = (t, max, font) => { x.font = font; let s = t; while (x.measureText(s).width > max && s.length > 3) s = s.slice(0, -2) + "…"; return s; };
+    x.textAlign = "center"; x.fillStyle = "#ffd75e"; x.font = '96px "Bebas Neue", Impact, sans-serif'; x.fillText("ULTIMATE LAST ONE", W / 2, 120);
+    x.fillStyle = "#cfe6ff"; x.font = '34px "Bebas Neue", Impact, sans-serif'; x.fillText("MY BAKABEATS CHAMPION", W / 2, 168);
+    const S0 = 440, X0 = (W - S0) / 2, Y0 = 200; x.shadowColor = "rgba(255,200,80,.7)"; x.shadowBlur = 50; x.fillStyle = "#ffd75e"; x.beginPath(); x.roundRect(X0 - 8, Y0 - 8, S0 + 16, S0 + 16, 34); x.fill(); x.shadowBlur = 0; cover(imgs[0], X0, Y0, S0);
+    const c0 = l[0].s; x.fillStyle = "#fff"; x.font = '600 46px Inter, sans-serif'; x.fillText(fit(c0.title, 960, x.font), W / 2, Y0 + S0 + 70);
+    x.fillStyle = "#a9d6ff"; x.font = '30px Inter, sans-serif'; x.fillText(fit(`${c0.artist} · ${c0.anime} · ${L(c0.year)}`, 980, x.font), W / 2, Y0 + S0 + 114);
+    const rowY = Y0 + S0 + 160, rh = 104;
+    l.slice(1).forEach(({ s }, k) => { const Y = rowY + k * rh, X = 90; x.textAlign = "left";
+      x.fillStyle = "rgba(255,255,255,.05)"; x.beginPath(); x.roundRect(X - 20, Y - 8, W - 2 * X + 40, rh - 12, 18); x.fill();
+      x.fillStyle = ["#e6ecf5", "#e0a96d", "#e0a96d", "#9fb4cc"][k]; x.font = '52px "Bebas Neue", Impact, sans-serif'; x.fillText("#" + (k + 2), X, Y + 60);
+      cover(imgs[k + 1], X + 80, Y, 80);
+      x.fillStyle = "#fff"; x.font = '600 32px Inter, sans-serif'; x.fillText(fit(s.title, 680, x.font), X + 184, Y + 36);
+      x.fillStyle = "#9fc3e6"; x.font = '24px Inter, sans-serif'; x.fillText(fit(`${s.artist} · ${s.anime} · ${L(s.year)}`, 680, x.font), X + 184, Y + 72); });
+    x.textAlign = "center"; x.fillStyle = "#6f8db0"; x.font = '28px "Bebas Neue", Impact, sans-serif'; x.fillText(siteUrl().replace(/^https?:\/\//, "").replace(/\/$/, ""), W / 2, H - 40);
+    return new Promise((ok) => c.toBlob(ok, "image/png"));
+  }
+  async function shareResults(btn, download) {
+    const label = btn.textContent; btn.textContent = "Making image…"; btn.disabled = true;
+    try {
+      const blob = await resultsImage(); if (!blob) throw new Error("no image");
+      const file = new File([blob], "bakabeats-ultimate.png", { type: "image/png" });
+      if (!download && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], text: resultsText() }); } catch {} }
+      else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); if (!download) toast("Sharing isn't available here, so the image was downloaded."); }
+    } catch { toast("Could not make the image."); }
+    btn.textContent = label; btn.disabled = false;
+  }
+  async function renderMatches() {
+    S.phase = "matches";
+    ultScreen(`<header class="screen-head"><button class="btn ghost" data-u="${lastRun() ? "results" : "done"}">← Back</button><h2 class="screen-title">Who you match with</h2><span class="screen-sub">Save one song picks</span></header>
+      <div class="match-stats" id="crowd"></div><ol class="match-list" id="matchList"><li class="empty">Comparing your picks…</li></ol>
+      <p class="match-note">${S.name ? `Other players see you as <b>${esc(S.name)}</b>.` : "Add your name on Your results (or in Settings) so other players can see who they match with."}</p>
+      <div class="ult-actions"><button class="btn ghost" data-u="results">Your results</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
+    const mine = Object.fromEntries(ULT_YEARS().map((y) => [y, pickedSong(y)]).filter(([, s]) => s).map(([y, s]) => [y, s.id]));
+    const [all, m] = await Promise.all([fetch("/api/votes").then((r) => r.json()).catch(() => null), fetch("/api/matches?voter=" + encodeURIComponent(S.voter)).then((r) => r.json()).catch(() => null)]);
+    if (S.phase !== "matches") return;
+    // how often you agreed with the crowd (the most saved song of each year)
+    let fav = 0, yrs = 0; const odd = [];
+    for (const [y, id] of Object.entries(mine)) { const t = all && all.years && all.years[y]; if (!t || !t.total) continue; yrs++;
+      const c = t.counts || {}, top = Object.keys(c).sort((a, b) => c[b] - c[a])[0]; if (top === id) fav++; else if ((c[id] || 0) / t.total <= 0.1) odd.push(+y); }
+    $("#crowd").innerHTML = yrs ? `<div class="stat"><b>${fav}/${yrs}</b><small>Years you picked the crowd favourite</small></div><div class="stat"><b>${odd.length}</b><small>Picks fewer than 1 in 10 players made</small></div>` : "";
+    const rows = (m && m.matches) || [];
+    $("#matchList").innerHTML = rows.length ? rows.map((r, k) => { const pct = r.common ? Math.round((100 * r.same) / r.common) : 0;
+      const songs = (r.songs || []).map((id) => { const y = Object.keys(mine).find((yy) => mine[yy] === id); return y ? songById(id) : null; }).filter(Boolean);
+      return `<li><b class="mrank">#${k + 1}</b><div class="mbody"><div class="mtop"><em>${esc(r.name || "Anonymous player")}</em>${r.champ && lastRun() && r.champ === lastRun().champ ? `<span class="badge">♛ Same champion</span>` : ""}<i>${pct}%</i></div>
+        <div class="mbar"><span style="width:${pct}%"></span></div><small>Same song in ${r.same} of ${r.common} years</small>
+        <div class="mchips">${songs.slice(0, 6).map((s) => `<span title="${esc(s.anime)}">${esc(s.title)} <u>${L(s.year)}</u></span>`).join("")}${songs.length > 6 ? `<span>+${songs.length - 6} more</span>` : ""}</div></div></li>`; }).join("")
+      : `<li class="empty">No one to compare with yet. Share the game, and once other players save their songs you'll see who matches you best.</li>`;
+  }
+  async function saveEndName(form) {
+    const inp = form.querySelector("input"), btn = form.querySelector("button"), n = inp.value.trim().slice(0, 30);
+    S.name = n; store.set("aos-name", n); btn.disabled = true; btn.textContent = "Saving…";
+    try { const r = await fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter, name: n }) }); if (!r.ok) throw 0; btn.textContent = n ? "Saved ✓" : "Removed ✓"; }
+    catch { btn.textContent = "Save name"; toast("Could not save your name right now."); }
+    btn.disabled = false; setTimeout(() => { if (btn.isConnected) btn.textContent = "Save name"; }, 2200);
+  }
+  $("#ult").addEventListener("submit", (e) => { const f = e.target.closest("[data-u-form=name]"); if (f) { e.preventDefault(); saveEndName(f); } });
   $("#ult").addEventListener("click", (e) => {
     const u = e.target.closest("[data-u]");
-    if (u) { const a = u.dataset.u; if (a === "recap") return renderRecap(); if (a === "start") return ultStart(false); if (a === "restart") return ultStart(true); if (a === "done") return renderDone(); if (a === "menu") return renderTitle(); }
+    if (u) { const a = u.dataset.u; if (a === "recap") return renderRecap(); if (a === "start") return ultStart(false); if (a === "restart") return ultStart(true); if (a === "done") return renderDone(); if (a === "menu") return renderTitle(); if (a === "results") return renderResults(); if (a === "matches") return renderMatches(); if (a === "share") return shareResults(u); if (a === "download") return shareResults(u, true); if (a === "copy") return copyResults(u); }
     const card = e.target.closest(".card"); if (!card) return; const i = +card.dataset.i;
     if (e.target.closest(".play")) { if (S.playing === i) return stopAudio(); return void play(i, FULL_MS, true); }
     if (S.phase === "duel" && e.target.closest(".savebtn")) return ultChoose(i); // only the Save button keeps a song, so a stray click can't pick one
@@ -810,6 +909,7 @@
       else { e.target.dataset.armed = 1; e.target.textContent = "Click again to confirm"; }
     }
   });
+  $("#modalBody").addEventListener("change", (e) => { if (e.target.id === "setName") fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter, name: S.name }) }).catch(() => {}); }); // put the new name on earlier picks too
   $("#modalBody").addEventListener("input", (e) => { if (e.target.id === "setName") { S.name = e.target.value.trim().slice(0, 30); store.set("aos-name", S.name); } if (e.target.id === "setVol") { $("#vol").value = e.target.value; $("#vol").dispatchEvent(new Event("input")); } });
   $("#lock").addEventListener("click", () => (S.phase === "pick" ? savePick() : lock()));
   $("#startBtn").addEventListener("click", () => { boostAudio(1); listen(); }); // set up the levelling player during the click so the browser allows it // set up the louder player during the click so the browser allows it

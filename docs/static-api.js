@@ -115,6 +115,19 @@
     return ok({ counts, total, runs });
   }
 
+  // ---- /api/matches: the players whose "Save one song" picks are most like yours ----
+  async function matches() {
+    if (!DB) return ok({ matches: [] }); // without the shared database there is no one else to compare with
+    const rows = await rpc("ultimate_matches", { p_voter: voter() });
+    return ok({ matches: (rows || []).map((r) => ({ name: r.name || "", same: +r.same, common: +r.common, songs: r.songs || [], champ: r.champ || null })) });
+  }
+
+  // ---- /api/name: put the player's name on their earlier picks too ----
+  async function setName(body) {
+    if (DB) await rpc("set_name", { p_voter: voter(), p_name: String(body.name || "").slice(0, 30) });
+    return ok({ ok: true });
+  }
+
   window.fetch = async (input, init = {}) => {
     const url = typeof input === "string" ? input : input.url;
     if (!url.startsWith("/api/")) return realFetch(input, init);
@@ -126,6 +139,8 @@
         case "/api/rank": return await rank(body());
         case "/api/vote": return await vote(body());
         case "/api/votes": return await votes(q("year") ? +q("year") : null);
+        case "/api/matches": return await matches();
+        case "/api/name": return await setName(body());
         case "/api/ultimate": return await ultimate((init.method || "GET").toUpperCase() === "POST" ? body() : null);
       }
       return ok({ error: "not found" }, 404);
