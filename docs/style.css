@@ -343,7 +343,7 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 
 /* "Save one song": a save button on every card while picking */
 .savebtn { display: none; position: absolute; left: 10px; bottom: 10px; height: 52px; z-index: 3; white-space: nowrap; font-size: clamp(14px, 1.4vw, 18px); padding: 0 18px; align-items: center; gap: 6px; }
-.grid.picking .savebtn { display: inline-flex; }
+.grid.picking .savebtn, .duel .savebtn { display: inline-flex; }
 .grid.picking .card { cursor: default; }
 .tapnext { display: block; margin-top: 6px; font-size: 13px; opacity: .7; letter-spacing: .04em; }
 #game:has(.grid.votes) { cursor: pointer; }

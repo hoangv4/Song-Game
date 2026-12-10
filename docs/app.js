@@ -591,7 +591,7 @@
     const U = S.ult, a = songById(U.cur[0]), b = songById(U.cur[1]), left = U.cur.length + U.next.length;
     S.phase = "duel";
     ultScreen(`<div class="ult-head"><h2 class="ult-title">Ultimate Last One</h2>
-        <p class="ult-sub">Round ${U.round} · ${left} left standing</p><p class="ult-hint">Choose the one you want to keep · ▶ to listen · <kbd>←</kbd> <kbd>→</kbd></p></div>
+        <p class="ult-sub">Round ${U.round} · ${left} left standing</p><p class="ult-hint">Press ♥ Save on the one you want to keep · click a card to listen · <kbd>←</kbd> <kbd>→</kbd></p></div>
       <div class="duel">${[a, b].map((s, i) => `<div class="side" data-side="${i}"><div class="dyear">${L(s.year)}</div>${cardHTML(s, i)}</div>`).join(`<div class="vs">VS</div>`)}</div>
       <div class="ult-actions"><button class="btn ghost" data-u="restart">Start over</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
     S.songs = [a, b]; S.songs.forEach((s) => { if (s.cover) s.art = s.cover; });
@@ -626,7 +626,8 @@
     if (u) { const a = u.dataset.u; if (a === "recap") return renderRecap(); if (a === "start") return ultStart(false); if (a === "restart") return ultStart(true); if (a === "done") return renderDone(); if (a === "menu") return renderTitle(); }
     const card = e.target.closest(".card"); if (!card) return; const i = +card.dataset.i;
     if (e.target.closest(".play")) { if (S.playing === i) return stopAudio(); return void play(i, FULL_MS, true); }
-    if (S.phase === "duel" && !e.target.closest("a")) ultChoose(i);
+    if (S.phase === "duel" && e.target.closest(".savebtn")) return ultChoose(i); // only the Save button keeps a song, so a stray click can't pick one
+    if (S.phase === "duel" && !e.target.closest("a")) { if (S.playing === i) return stopAudio(); play(i, FULL_MS, true); } // anywhere else on the card: listen
   });
   document.addEventListener("keydown", (e) => { if (S.phase === "duel" && $("#modal").hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ultChoose(e.key === "ArrowLeft" ? 0 : 1); } });
 
