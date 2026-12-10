@@ -119,7 +119,26 @@
     return new Promise((ok) => { ytP = new YT.Player("ytplayer", { width: 200, height: 200, playerVars: { playsinline: 1, controls: 0, rel: 0, disablekb: 1, modestbranding: 1 },
       events: { onReady: () => ok(ytP), onStateChange: (e) => { ytState = e.data; }, onError: () => { ytErr = true; } } }); });
   }
-  function stopYT() { try { if (ytP && ytP.pauseVideo) ytP.pauseVideo(); } catch {} $("#ytbox").hidden = true; }
+  function stopYT() { ytPreTok++; try { if (ytP && ytP.pauseVideo) ytP.pauseVideo(); } catch {} $("#ytbox").hidden = true; $("#ytbox").classList.remove("pre"); }
+  // Buffer the next YouTube clip ahead of time (muted, paused at its start), while the player is free,
+  // so when its turn comes it starts almost at once instead of loading then.
+  let ytPre = null, ytPreTok = 0;
+  const ytBusy = () => { const s = S.songs[S.playing]; return !!(s && s.yt && !s.preview); };
+  async function preloadYT(song) {
+    if (!song || !song.yt || song.preview || ytBusy() || (ytPre && ytPre.id === song.yt && ytPre.start === (song.start || 0))) return;
+    const tok = ++ytPreTok;
+    try {
+      const pl = await ytPlayer(); if (tok !== ytPreTok || ytBusy()) return;
+      ytPre = { id: song.yt, start: song.start || 0, ready: false };
+      const box = $("#ytbox"); box.classList.add("pre"); box.hidden = false; // invisible but rendered, so it really buffers
+      pl.mute(); ytState = -1; ytErr = false; pl.loadVideoById({ videoId: song.yt, startSeconds: ytPre.start });
+      const w0 = performance.now();
+      while (tok === ytPreTok && ytState !== 1 && !ytErr && performance.now() - w0 < 9000) await sleep(80);
+      if (tok !== ytPreTok) return;
+      pl.pauseVideo(); pl.seekTo(ytPre.start, true); box.hidden = true; box.classList.remove("pre");
+      if (ytState === 1 || ytState === 2) ytPre.ready = true; else ytPre = null;
+    } catch { ytPre = null; }
+  }
   // YouTube clips come out quieter than iTunes/Deezer previews, so they play YT_BOOST louder.
   // YouTube cannot go past 100, so above that point the previews are held back instead, keeping the two balanced.
   const YT_BOOST = 1; // with previews levelled (see LOUD_TARGET), YouTube at the same slider position now matches them
@@ -133,8 +152,10 @@
     const fail = () => { stopYT(); card.classList.remove("active"); card.querySelector(".play").textContent = "▶"; if (S.token === my) markFail(card, "YouTube would not play this one"); return S.token === my; };
     try {
       const pl = await ytPlayer(); if (S.token !== my) return false;
-      ytState = -1; ytErr = false; $("#ytbox").hidden = false; applyVol();
-      pl.loadVideoById({ videoId: song.yt, startSeconds: manual ? song.pos || song.start || 0 : song.start || 0 });
+      const from = manual ? song.pos || song.start || 0 : song.start || 0, pre = ytPre && ytPre.ready && ytPre.id === song.yt;
+      ytPreTok++; ytPre = null; ytErr = false; $("#ytbox").classList.remove("pre"); $("#ytbox").hidden = false; applyVol();
+      if (pre) { ytState = -1; pl.seekTo(from, true); pl.playVideo(); } // already buffered: just start it
+      else { ytState = -1; pl.loadVideoById({ videoId: song.yt, startSeconds: from }); }
       const w0 = performance.now();
       while (S.token === my && ytState !== 1 && !ytErr && performance.now() - w0 < 9000) await sleep(80);
       if (S.token !== my) return false;
@@ -360,6 +381,7 @@
     $("#hint").textContent = "Levelling the volume…";
     await Promise.race([Promise.all(S.songs.map(measureLoudness)), sleep(8000)]); // measured once per song, then remembered
     if (S.year !== year) return;
+    preloadYT(S.songs[0]);
     S.phase = "ready"; $("#hint").textContent = isSolo(year) ? `Press start. You will hear each opening for ${S.clipMs / 1000} seconds, one at a time.` : `Press start. Each opening plays for ${S.clipMs / 1000} seconds, then you rank them.`;
     if (SAVE()) $("#hint").textContent = `Press start. You will hear each opening for ${S.clipMs / 1000} seconds, then save your favourite.`;
     setBar({ skip: false }); $("#start").hidden = false;
@@ -389,7 +411,8 @@
       }
       $("#hint").textContent = `Listening ${i + 1} / ${S.songs.length} · click anywhere to skip` + (S.songs[i].preview ? "" : S.songs[i].yt ? " · via YouTube" : "");
       prefetch(i + 1);
-      const ok = await play(i, S.clipMs, false);
+      const playing = play(i, S.clipMs, false); preloadYT(S.songs[i + 1]);
+      const ok = await playing;
       if (S.year !== year || S.phase !== "listen") return;
       if (!ok) { if (S.skipping) { S.skipping = false; continue; } return; }
     }
@@ -807,4 +830,5 @@
   }
 
   applyCalm(); updateBar(); renderTitle();
+  setTimeout(() => { ytPlayer().catch(() => {}); }, 1500); // get the YouTube player ready early, so the first clip does not wait for it
 })();

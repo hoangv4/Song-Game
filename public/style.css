@@ -386,3 +386,5 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 .recap-tile b { font-size: 14px; } .recap-tile span { font-size: 12px; color: var(--accent2); } .recap-tile small { font-size: 11px; color: var(--dim); }
 .mm.ult-mm { border-color: rgba(255, 215, 94, .55); } .mm.ult-mm i { color: #ffd75e; }
 @media (max-width: 640px) { .duel { grid-template-columns: 1fr; } .vs { font-size: 36px; } }
+
+.ytbox.pre { opacity: 0; pointer-events: none; }
