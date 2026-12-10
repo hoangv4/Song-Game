@@ -12,7 +12,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
 
-  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.45), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: store.get("aos-mode", "save"), plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
+  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.45), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: "save" /* the other two modes are not finished yet */, plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
     clipMs: store.get("aos-clip", 10000), countdown: store.get("aos-countdown", true), calm: store.get("aos-calm", false), paused: false, info: null };
   if (!S.voter) { S.voter = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set("aos-voter", S.voter); } // one vote per year per browser; voting again changes it
   const SAVE = () => S.mode === "save";
@@ -781,7 +781,7 @@
   $("#menuBtn").addEventListener("click", pauseMenu);
   const mmAct = { resume: () => { const y = +$("#mainMenu [data-act=resume]").dataset.y; if (y) openYear(y); }, play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
   $("#statsBack").addEventListener("click", renderTitle);
-  $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.dataset.mode === S.mode) return;
+  $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.disabled || b.dataset.mode === S.mode) return;
     if (b.dataset.mode !== "anime" && !(AOS.songYears && AOS.songYears.length)) return toast("Most streamed songs mode is still being built.");
     S.mode = b.dataset.mode; store.set("aos-mode", S.mode); renderTitle(); });
   $("#statsBody").addEventListener("click", (e) => { const b = e.target.closest("[data-sy]"); if (b) (SAVE() ? showPicked : showSaved)(+b.dataset.sy); });

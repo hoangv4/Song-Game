@@ -328,7 +328,9 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 .mode-switch { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line-strong); backdrop-filter: blur(10px); }
 .mode-switch button { border: 0; background: transparent; color: var(--dim); font-family: var(--display); font-size: 19px; letter-spacing: .08em; padding: 9px 20px 7px; border-radius: 999px; cursor: pointer; transition: background .25s, color .25s; }
 .mode-switch button.on { background: linear-gradient(180deg, #a5dcff, #6ab8f5); color: var(--ink); box-shadow: 0 2px 14px rgba(124, 200, 255, .4); }
-.mode-switch button:not(.on):hover { color: var(--fg); }
+.mode-switch button:not(.on):not(:disabled):hover { color: var(--fg); }
+.mode-switch button:disabled { cursor: not-allowed; opacity: .45; }
+.mode-switch button small { margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11px; letter-spacing: .1em; vertical-align: 2px; }
 .mode-note { margin: 0; color: var(--dim); font-size: 13px; }
 
 /* "Save one song": the heart on your pick, and the share of players on each card */
