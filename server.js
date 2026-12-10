@@ -337,7 +337,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log("Rank the Streams on http://localhost:" + PORT + (DEMO ? "  (DEMO numbers, not real)" : ""));
+  console.log("BakaBeats on http://localhost:" + PORT + (DEMO ? "  (DEMO numbers, not real)" : ""));
   const st = loadStats();
   const pending = AOS.allYears.filter((y) => !totalsFor(y).ready);
   if (!DEMO && pending.length) console.log("Years without stream numbers yet (playable once data/stats.json has them): " + pending.join(", "));

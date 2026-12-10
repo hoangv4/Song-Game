@@ -390,3 +390,7 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 .ytbox.pre { opacity: 0; pointer-events: none; }
 .btn.small { font-size: 13px; padding: 4px 12px; margin-left: 10px; vertical-align: middle; }
 .year-btn small:empty { display: none; }
+
+/* BakaBeats logo: two-tone, a little smaller so nine letters fit */
+.title-screen .logo-main { font-size: clamp(78px, 14.5vw, 200px); margin-bottom: 30px; }
+.logo-main .baka { -webkit-text-fill-color: #7cc8ff; color: #7cc8ff; }
