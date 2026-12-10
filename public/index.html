@@ -28,15 +28,16 @@
   </div>
   <div class="mode-wrap">
     <div id="modeSwitch" class="mode-switch" role="tablist" aria-label="Game mode">
-      <button data-mode="anime" role="tab">Most popular anime</button>
-      <button data-mode="songs" role="tab">Most streamed songs</button>
       <button data-mode="save" role="tab">Save one song</button>
+      <button data-mode="songs" role="tab">Most streamed songs</button>
+      <button data-mode="anime" role="tab">Most popular anime</button>
     </div>
     <p id="modeNote" class="mode-note"></p>
   </div>
   <nav id="mainMenu" class="main-menu" aria-label="Main menu">
-    <button class="mm primary" data-act="play"><i>▶</i><span>Play<small>Choose a year</small></span></button>
-    <button class="mm" data-act="random"><i>⤮</i><span>Random year<small>Surprise me</small></span></button>
+    <button class="mm primary" data-act="play"><i>▶</i><span>Play<small>Start from the first year</small></span></button>
+    <button class="mm ult-mm" data-act="ult" hidden><i>♛</i><span>Ultimate Last One<small>Your saved songs, head to head</small></span></button>
+    <button class="mm" data-act="choose"><i>☷</i><span>Choose a year<small>Jump to any year</small></span></button>
     <button class="mm" data-act="how"><i>?</i><span>How to play<small>Rules and scoring</small></span></button>
     <button class="mm" data-act="stats"><i>▤</i><span>Your stats<small>Results, best years, biggest misses</small></span></button>
     <button class="mm" data-act="settings"><i>⚙</i><span>Settings<small>Sound, clip length, effects</small></span></button>
@@ -67,6 +68,9 @@
 </main>
 
 <!-- the game -->
+<!-- "Save one song" finished: recap, Ultimate Last One -->
+<main id="ult" class="screen ult" hidden></main>
+
 <main id="game" class="screen" hidden>
   <h2 id="year" class="year"></h2>
   <p id="hint" class="hint"></p>

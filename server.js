@@ -11,19 +11,21 @@ const DATA = path.join(__dirname, "data");
 const RANKS_FILE = path.join(DATA, "ranks.json");
 const TRACKS_FILE = path.join(DATA, "tracks.json");
 const VOTES_FILE = path.join(DATA, "votes.json"); // "Save one song": { year: { voterId: { id, name, at } } }, one vote per browser per year
+const ULT_FILE = path.join(DATA, "ultimate.json"); // "Ultimate Last One": { voterId: { id, year, name, at, runs } }, the latest winner per browser
 fs.mkdirSync(DATA, { recursive: true });
 
 const load = (f) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return {}; } };
 let ranks = load(RANKS_FILE);
 let tracks = load(TRACKS_FILE);
 let votes = load(VOTES_FILE);
+let ult = load(ULT_FILE);
 let dirtyR = false, dirtyT = false, dirtyV = false;
 setInterval(() => {
   if (dirtyR) { fs.writeFileSync(RANKS_FILE, JSON.stringify(ranks)); dirtyR = false; }
   if (dirtyT) { fs.writeFileSync(TRACKS_FILE, JSON.stringify(tracks)); dirtyT = false; }
-  if (dirtyV) { fs.writeFileSync(VOTES_FILE, JSON.stringify(votes, null, 1)); dirtyV = false; }
+  if (dirtyV) { fs.writeFileSync(VOTES_FILE, JSON.stringify(votes, null, 1)); fs.writeFileSync(ULT_FILE, JSON.stringify(ult, null, 1)); dirtyV = false; }
 }, 2000).unref();
-process.on("SIGINT", () => { fs.writeFileSync(VOTES_FILE, JSON.stringify(votes, null, 1)); fs.writeFileSync(RANKS_FILE, JSON.stringify(ranks)); fs.writeFileSync(TRACKS_FILE, JSON.stringify(tracks)); process.exit(); });
+process.on("SIGINT", () => { fs.writeFileSync(VOTES_FILE, JSON.stringify(votes, null, 1)); fs.writeFileSync(ULT_FILE, JSON.stringify(ult, null, 1)); fs.writeFileSync(RANKS_FILE, JSON.stringify(ranks)); fs.writeFileSync(TRACKS_FILE, JSON.stringify(tracks)); process.exit(); });
 
 // ---- iTunes lookup -------------------------------------------------------
 const norm = (s) => String(s).toLowerCase().normalize("NFKD").replace(/[^a-z0-9぀-ヿ一-龯]+/g, " ").trim();
@@ -217,7 +219,7 @@ async function refreshStats() {
   const { fetchYear } = require("./scripts/fetch-stats.js");
   const today = new Date().toISOString().slice(0, 10);
   const todo = statsYears().filter((y) => {
-    const st = load(STATS_FILE), last = AOS.list(y).slice(0, y >= 10000 ? 99 : 10).map((s) => { const e = st[s.id], want = s.ytv || s.yt; return (e && e.mv === 3 && !(want && e.youtube && !e.youtube.manual && !(e.youtube.videos || [{ id: e.youtube.videoId }]).some((v) => v.id === want)) && !(s.spn && !(e.spotify && e.spotify.streams === +s.spn)) && !(e.youtube && !e.youtube.manual && e.youtube.method !== "top5") && !(s.yt5 && !(e.youtube && e.youtube.fixed === s.yt5.join())) && e.asOf) || ""; }).sort()[0]; // a changed video in songs.js is refetched right away // older entries are refetched once with the stricter matching
+    const st = load(STATS_FILE), last = AOS.list(y).slice(0, y >= 10000 ? 99 : 10).map((s) => { const e = st[s.id], want = s.ytv || s.yt; return (e && e.mv === 3 && !(want && e.youtube && !e.youtube.manual && !(e.youtube.videos || [{ id: e.youtube.videoId }]).some((v) => v.id === want)) && !(s.spn != null && !(e.spotify && e.spotify.streams === +s.spn)) && !(e.youtube && !e.youtube.manual && e.youtube.method !== "top5") && !(s.yt5 && !(e.youtube && e.youtube.fixed === s.yt5.join())) && e.asOf) || ""; }).sort()[0]; // a changed video in songs.js is refetched right away // older entries are refetched once with the stricter matching
     return !(totalsFor(y).ready && last === today);
   }).sort((a, b) => totalsFor(a).ready - totalsFor(b).ready || a - b); // years without numbers first
   if (todo.length) console.log(`Fetching play counts for ${todo.length} year(s)…`);
@@ -264,6 +266,19 @@ const server = http.createServer(async (req, res) => {
       Y[voter] = { id, name: String(name || "").slice(0, 30), at: new Date().toISOString(), of: Array.isArray(ids) ? ids.filter((x) => list.some((s) => s.id === x)).slice(0, 10) : undefined };
       dirtyV = true;
       return json(res, 200, tally(+year));
+    }
+    // ---- "Ultimate Last One": the song each player kept to the end ----
+    if (u.pathname === "/api/ultimate") {
+      if (req.method === "POST") {
+        const { id, year, voter, name } = JSON.parse((await readBody(req)) || "{}");
+        if (!(AOS.list(+year) || []).some((s) => s.id === id)) return json(res, 400, { error: "unknown song" });
+        if (typeof voter !== "string" || !/^[\w-]{8,64}$/.test(voter)) return json(res, 400, { error: "bad player id" });
+        ult[voter] = { id, year: +year, name: String(name || "").slice(0, 30), at: new Date().toISOString(), runs: ((ult[voter] && ult[voter].runs) || 0) + 1 };
+        dirtyV = true;
+      }
+      const counts = {}; let total = 0, runs = 0;
+      for (const v of Object.values(ult)) { counts[v.id] = (counts[v.id] || 0) + 1; total++; runs += v.runs || 1; }
+      return json(res, 200, { counts, total, runs });
     }
     if (u.pathname === "/api/votes") {
       const y = u.searchParams.get("year");

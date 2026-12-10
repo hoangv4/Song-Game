@@ -340,3 +340,49 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 .grid.votes .play { z-index: 2; }
 #setName { width: 180px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(0, 0, 0, .3); color: inherit; font: inherit; }
 .mode-switch { flex-wrap: wrap; justify-content: center; }
+
+/* "Save one song": a save button on every card while picking */
+.savebtn { display: none; position: absolute; left: 10px; bottom: 10px; height: 52px; z-index: 3; white-space: nowrap; font-size: clamp(14px, 1.4vw, 18px); padding: 0 18px; align-items: center; gap: 6px; }
+.grid.picking .savebtn { display: inline-flex; }
+.grid.picking .card { cursor: default; }
+.tapnext { display: block; margin-top: 6px; font-size: 13px; opacity: .7; letter-spacing: .04em; }
+#game:has(.grid.votes) { cursor: pointer; }
+#game:has(.grid.votes) .card { cursor: default; }
+
+/* ---------- Ultimate Last One ---------- */
+.ult { max-width: 1240px; text-align: center; }
+.ult-head { margin: 4px 0 14px; }
+.ult-title { margin: 0; font-family: var(--display); font-size: clamp(44px, 6.5vw, 86px); letter-spacing: .06em; line-height: 1; color: #ffd75e; text-shadow: 0 3px 0 #7a5200, 0 0 30px rgba(255, 200, 80, .35); }
+.ult-title.small { font-size: clamp(30px, 3.6vw, 46px); margin-top: 22px; }
+.ult-sub { margin: 8px 0 0; font-family: var(--display); font-size: clamp(18px, 2vw, 24px); letter-spacing: .12em; color: #ffe9a8; }
+.ult-hint { margin: 4px 0 0; color: var(--dim); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+.ult-menu { margin: 26px auto 0; }
+.ult-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 18px 0 8px; }
+.duel { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: clamp(10px, 3vw, 40px); max-width: 980px; margin: 0 auto; }
+.duel .side { display: flex; flex-direction: column; gap: 8px; cursor: pointer; transition: transform .35s var(--ease), opacity .35s; }
+.duel .side:hover .art { border-color: #ffd75e; box-shadow: 0 0 0 2px rgba(255, 215, 94, .35), 0 0 34px rgba(255, 215, 94, .35); }
+.duel .side.keep { transform: scale(1.04); }
+.duel .side.keep .art { border-color: #ffd75e; box-shadow: 0 0 44px rgba(255, 215, 94, .6); }
+.duel .side.out { opacity: .15; transform: scale(.92); }
+.dyear { font-family: var(--display); font-size: clamp(26px, 3vw, 40px); letter-spacing: .1em; color: #ffd75e; }
+.duel .card, .champ .card { height: auto; }
+.duel .card .art, .champ .card .art { max-height: 52vh; }
+.vs { font-family: var(--display); font-size: clamp(42px, 6vw, 80px); color: #ffd75e; text-shadow: 0 3px 0 #7a5200; }
+.champ { width: min(360px, 80vw); margin: 0 auto; }
+.champ .card .art { border-color: #ffd75e; box-shadow: 0 0 50px rgba(255, 215, 94, .5); }
+.ult-rank { list-style: none; padding: 0; margin: 14px auto 0; max-width: 720px; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.ult-rank li { display: grid; grid-template-columns: 44px 48px 1fr auto; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.ult-rank li.mine { border-color: #ffd75e; }
+.ult-rank b { font-family: var(--display); font-size: 22px; color: #ffd75e; }
+.ult-rank img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
+.ult-rank em { font-style: normal; font-weight: 700; display: block; }
+.ult-rank small { color: var(--dim); }
+.ult-rank i { font-style: normal; font-family: var(--display); font-size: 24px; color: var(--accent2); }
+.recap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; text-align: left; }
+.recap-tile { display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.recap-tile .ry { font-family: var(--display); font-size: 22px; letter-spacing: .08em; color: #ffd75e; text-align: center; }
+.recap-tile .rart { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #000; margin-bottom: 4px; }
+.recap-tile .rart img { width: 100%; height: 100%; object-fit: cover; }
+.recap-tile b { font-size: 14px; } .recap-tile span { font-size: 12px; color: var(--accent2); } .recap-tile small { font-size: 11px; color: var(--dim); }
+.mm.ult-mm { border-color: rgba(255, 215, 94, .55); } .mm.ult-mm i { color: #ffd75e; }
+@media (max-width: 640px) { .duel { grid-template-columns: 1fr; } .vs { font-size: 36px; } }

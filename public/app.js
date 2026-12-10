@@ -12,7 +12,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
 
-  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.8), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: store.get("aos-mode", "anime"), plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
+  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.8), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: store.get("aos-mode", "save"), plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
     clipMs: store.get("aos-clip", 10000), countdown: store.get("aos-countdown", true), calm: store.get("aos-calm", false), paused: false, info: null };
   if (!S.voter) { S.voter = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set("aos-voter", S.voter); } // one vote per year per browser; voting again changes it
   const SAVE = () => S.mode === "save";
@@ -218,7 +218,7 @@
   // ---------- views ----------
   const fmt = (n) => (n == null ? "n/a" : n.toLocaleString("en-US"));
   const short = (n) => (n == null ? "n/a" : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n));
-  function show(view) { for (const v of ["title", "menu", "stats", "game"]) $("#" + v).hidden = view !== v; $("#bar").hidden = view !== "game"; scrollTo(0, 0); }
+  function show(view) { for (const v of ["title", "menu", "stats", "game", "ult"]) $("#" + v).hidden = view !== v; $("#bar").hidden = view !== "game"; scrollTo(0, 0); }
   const grade = (sc) => (sc >= 95 ? "S" : sc >= 85 ? "A" : sc >= 70 ? "B" : sc >= 50 ? "C" : "D");
 
   async function fetchYears() {
@@ -243,9 +243,11 @@
       : `<div class="stat"><b>${info.years.length}</b><small>Years</small></div><div class="stat"><b>${info.years.reduce((a, y) => a + y.count, 0)}</b><small>Openings</small></div>`;
     $("#modeSwitch").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
     $("#modeNote").textContent = SAVE() ? "Save your favourite of each year's 10 most streamed openings, then see what everyone else picked" : S.mode === "songs" ? "Each year's 10 most streamed anime openings" : "Openings from each year's 10 most popular anime";
+    $("#mainMenu [data-act=ult]").hidden = !(SAVE() && allPicked());
     selectMM(0);
   }
   function selectMM(k) { const b = [...document.querySelectorAll("#mainMenu .mm")]; b.forEach((x, i) => x.classList.toggle("sel", i === k)); S.mmSel = k; }
+  function playFromStart() { const y = YRS()[0]; (SAVE() ? openOrResults : openYear)(y); } // Play always starts on the first year
   async function randomYear() {
     const info = S.info || (await fetchYears());
     const ready = info.years.filter((y) => y.ready).map((y) => y.year); if (!ready.length) return toast("No years are ready yet.");
@@ -301,8 +303,8 @@
     if (SAVE()) return openModal(`<h2 id="modalTitle">How to play</h2><p class="sub">Save one song from each year.</p>
       <ol class="steps">
         <li><b>1</b><span>Pick a year. You hear its 10 most streamed anime openings, ${S.clipMs / 1000} seconds each. Click or press <kbd>Space</kbd> to skip ahead.</span></li>
-        <li><b>2</b><span>Tap the one song you would save. Tap ▶ on any card to hear 30 seconds again.</span></li>
-        <li><b>3</b><span>Save it and see what share of all players picked each song. You can change your pick later; your vote moves with it.</span></li>
+        <li><b>2</b><span>Press <b>Save</b> on the one song you would keep. Tap ▶ on any card to hear 30 seconds again.</span></li>
+        <li><b>3</b><span>See what share of all players saved each song. Click anywhere outside the cards to go to the next year. You can change your pick later; your vote moves with it.</span></li>
       </ol>`, back);
     openModal(`<h2 id="modalTitle">How to play</h2><p class="sub">Guess which anime openings the world listens to most.</p>
       <ol class="steps">
@@ -320,7 +322,7 @@
       <div class="art">
         ${s.art ? `<img src="${esc(s.art)}" alt="" decoding="async" referrerpolicy="no-referrer"${s.coverPos && s.art === s.cover ? ` style="object-position:${esc(s.coverPos)}"` : ""}>` : `<div class="fallback" style="background:${bg}">${esc(s.anime)}</div>`}
         <button class="play" aria-label="Play ${esc(s.title)}">▶</button>
-        <div class="rank"></div><div class="bar-prog"></div><div class="eq"><i></i><i></i><i></i><i></i></div>
+        <div class="rank"></div><button class="btn primary savebtn" tabindex="-1">♥ Save</button><div class="bar-prog"></div><div class="eq"><i></i><i></i><i></i><i></i></div>
       </div>
       <div class="meta"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span><small>${esc(s.anime)}</small>
         ${s.checked && !s.preview && !s.yt ? `<a class="np" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.artist + " " + s.title)}" target="_blank" rel="noopener">No preview · find on YouTube</a>` : ""}
@@ -404,22 +406,22 @@
     stopAudio(); clearCurrent(); S.phase = "pick"; S.choice = -1;
     $("#grid").classList.remove("listening"); $("#grid").classList.add("ranking", "picking");
     document.querySelectorAll("#grid .card").forEach((c, k) => c.style.setProperty("--k", k));
-    setBar({ lock: true }); refreshPick(); refit();
+    setBar({}); refreshPick(); refit();
   }
   function refreshPick() {
     document.querySelectorAll("#grid .card").forEach((c) => { const on = +c.dataset.i === S.choice; c.classList.toggle("ranked", on); c.querySelector(".rank").textContent = on ? "♥" : ""; });
     const s = S.songs[S.choice];
     $("#lock").disabled = !s; $("#lock").textContent = s ? `Save “${s.title}”` : "Pick a song";
-    $("#hint").textContent = s ? "Saving shows what everyone else picked. Tap another song to change." : "Which one would you save? Tap your favourite. Tap ▶ to hear the full 30 seconds.";
+    $("#hint").textContent = "Which one would you save? Press Save on your favourite. Tap ▶ to hear the full 30 seconds.";
   }
   async function savePick() {
     const s = S.songs[S.choice]; if (S.phase !== "pick" || !s) return;
-    stopAudio(); $("#lock").disabled = true; $("#hint").textContent = "Saving your pick…";
+    stopAudio(); S.phase = "saving"; $("#hint").textContent = "Saving your pick…";
     let res;
     try {
       const r = await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ year: S.year, id: s.id, ids: S.songs.map((x) => x.id), voter: S.voter, name: S.name }) });
       res = await r.json(); if (!r.ok) throw new Error(res.error || "request failed");
-    } catch (e) { toast("Could not save: " + e.message); refreshPick(); return; }
+    } catch (e) { toast("Could not save: " + e.message); S.phase = "pick"; refreshPick(); return; }
     S.picks[S.year] = { id: s.id, ids: S.songs.map((x) => x.id), at: new Date().toISOString().slice(0, 10) }; store.set("aos-picks", S.picks);
     showVotes(res, s.id, false);
   }
@@ -437,8 +439,8 @@
       g.append(c); // most picked first
     });
     const mine = S.songs[idx[pickedId]], mp = total ? Math.round((100 * (counts[pickedId] || 0)) / total) : 0;
-    $("#hint").innerHTML = `<span class="scoreline"><span>GLOBAL RANKINGS · ${total} ${total === 1 ? "player" : "players"}${mine ? ` · ${mp}% saved “${esc(mine.title)}” like you` : ""}${saved ? ` · your pick from ${esc(S.picks[S.year].at)}` : ""}</span></span>`;
-    setBar({ again: true, next: true }); $("#again").textContent = "Change my pick"; refit();
+    $("#hint").innerHTML = `<span class="scoreline"><span>GLOBAL RANKINGS · ${total} ${total === 1 ? "player" : "players"}${mine ? ` · ${mp}% saved “${esc(mine.title)}” like you` : ""}${saved ? ` · your pick from ${esc(S.picks[S.year].at)}` : ""}</span></span><span class="tapnext">Click anywhere outside the cards for the next year</span>`;
+    setBar({ again: true }); $("#again").textContent = "Change my pick"; refit();
     const fmtP = (v) => (Math.round(v * 10) / 10) + "%";
     const cards = [...g.querySelectorAll(".card")], step = S.calm ? 0 : 110;
     cards.forEach((c, k) => setTimeout(() => { c.classList.add("shown"); const p = c.querySelector(".pct"); if (p) countUp(p, Math.round(+p.dataset.p * 10), 900, (v) => fmtP(v / 10)); }, 200 + k * step));
@@ -456,6 +458,91 @@
     showVotes(res, p.id, true);
     S.songs.forEach((x) => lookup(x).then((hit) => { if (S.year === year && hit) { x.preview = hit.preview; x.yt = hit.yt || x.yt; if (x.yt && !x.preview && !x.start) x.start = 12; } }));
   }
+
+  // ---------- after "Save one song": recap and Ultimate Last One (keep one of two until one song is left) ----------
+  const ULT_YEARS = () => (AOS.songYears && AOS.songYears.length ? AOS.songYears : AOS.years);
+  const pickedSong = (y) => { const p = S.picks[y]; return p && AOS.list(y).find((x) => x.id === p.id); };
+  const allPicked = () => ULT_YEARS().every((y) => pickedSong(y));
+  const songById = (id) => { for (const y of ULT_YEARS()) { const s = AOS.list(y).find((x) => x.id === id); if (s) return s; } return null; };
+  function ultScreen(html) { stopAudio(); closeModal(true); $("#grid").innerHTML = ""; S.songs = []; S.year = null; show("ult"); $("#ult").innerHTML = html; }
+  function renderDone(fresh) {
+    S.phase = "done";
+    ultScreen(`<div class="ult-head"><h2 class="ult-title">${fresh ? "Every year saved!" : "Ultimate Last One"}</h2>
+      <p class="ult-sub">You saved one opening from each of the ${ULT_YEARS().length} years.</p></div>
+      <nav class="main-menu ult-menu">
+        <button class="mm" data-u="recap"><i>☰</i><span>Recap<small>The song you saved from every year</small></span></button>
+        <button class="mm primary" data-u="start"><i>♛</i><span>Ultimate Last One<small>Keep one of two until only your best song is left</small></span></button>
+        <button class="mm" data-u="menu"><i>⌂</i><span>Return to menu<small>Back to the main menu</small></span></button>
+      </nav>`);
+    if (fresh && !S.calm) confetti(90);
+  }
+  function renderRecap() {
+    S.phase = "recap";
+    const tiles = ULT_YEARS().map((y) => { const s = pickedSong(y); if (!s) return "";
+      return `<div class="recap-tile"><div class="ry">${L(y)}</div><div class="rart"><img src="${esc(s.cover || s.mal || "")}" alt="" referrerpolicy="no-referrer" loading="lazy"></div><b>${esc(s.title)}</b><span>${esc(s.artist)}</span><small>${esc(s.anime)}</small></div>`; }).join("");
+    ultScreen(`<header class="screen-head"><button class="btn ghost" data-u="done">← Back</button><h2 class="screen-title">Your saved songs</h2><span class="screen-sub">${ULT_YEARS().length} years</span></header>
+      <div class="recap-grid">${tiles}</div>
+      <div class="ult-actions"><button class="btn primary" data-u="start">Ultimate Last One ♛</button><button class="btn ghost" data-u="menu">Return to menu</button></div>`);
+  }
+  // U: { round, cur: song ids still to play this round, next: winners so far, champ }
+  function ultNew() { const U = { round: 1, cur: shuffle(ULT_YEARS().map((y) => pickedSong(y)).filter(Boolean).map((s) => s.id)), next: [], champ: null }; store.set("aos-ult", U); return U; }
+  function ultStart(again) {
+    let U = store.get("aos-ult", null);
+    const ok = U && !U.champ && [...U.cur, ...U.next].every((id) => songById(id));
+    if (again || !ok) U = ultNew();
+    S.ult = U; ultStep();
+  }
+  function ultStep() {
+    const U = S.ult;
+    if (U.cur.length === 1) U.next.push(U.cur.shift()); // odd one out: straight through to the next round
+    if (!U.cur.length) {
+      if (U.next.length <= 1) { U.champ = U.next[0] || null; store.set("aos-ult", U); return ultChampion(); }
+      U.round++; U.cur = shuffle(U.next); U.next = [];
+    }
+    store.set("aos-ult", U); ultDuel();
+  }
+  function ultDuel() {
+    const U = S.ult, a = songById(U.cur[0]), b = songById(U.cur[1]), left = U.cur.length + U.next.length;
+    S.phase = "duel";
+    ultScreen(`<div class="ult-head"><h2 class="ult-title">Ultimate Last One</h2>
+        <p class="ult-sub">Round ${U.round} · ${left} left standing</p><p class="ult-hint">Choose the one you want to keep · ▶ to listen · <kbd>←</kbd> <kbd>→</kbd></p></div>
+      <div class="duel">${[a, b].map((s, i) => `<div class="side" data-side="${i}"><div class="dyear">${L(s.year)}</div>${cardHTML(s, i)}</div>`).join(`<div class="vs">VS</div>`)}</div>
+      <div class="ult-actions"><button class="btn ghost" data-u="restart">Start over</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
+    S.songs = [a, b]; S.songs.forEach((s) => { if (s.cover) s.art = s.cover; });
+    document.querySelectorAll("#ult .card").forEach((c, i) => { const im = c.querySelector(".art img"); if (!im && S.songs[i].art) c.outerHTML = cardHTML(S.songs[i], i); });
+    S.songs.forEach((s) => { if (s.preview || s.yt) return; lookup(s).then((hit) => { if (hit) { s.preview = hit.preview; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; } }); });
+  }
+  function ultChoose(i) {
+    if (S.phase !== "duel") return;
+    const U = S.ult, win = U.cur[i]; S.phase = "duel-anim"; stopAudio();
+    const sides = document.querySelectorAll("#ult .side"); sides.forEach((x, k) => x.classList.add(k === i ? "keep" : "out"));
+    U.next.push(win); U.cur.splice(0, 2); store.set("aos-ult", U);
+    setTimeout(ultStep, S.calm ? 150 : 650);
+  }
+  async function ultChampion() {
+    const s = songById(S.ult.champ); if (!s) return renderDone();
+    S.phase = "champ"; if (s.cover) s.art = s.cover;
+    ultScreen(`<div class="ult-head"><h2 class="ult-title">Ultimate Last One</h2><p class="ult-sub">Your last one standing · ${L(s.year)}</p></div>
+      <div class="champ">${cardHTML(s, 0)}</div>
+      <h3 class="ult-title small">Global ultimate rankings</h3><p class="ult-sub" id="ultTotal">Loading…</p><ol class="ult-rank" id="ultRank"></ol>
+      <div class="ult-actions"><button class="btn primary" data-u="restart">Play again</button><button class="btn ghost" data-u="recap">Recap</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
+    S.songs = [s]; lookup(s).then((hit) => { if (hit) { s.preview = hit.preview; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; } });
+    if (!S.calm) confetti(120);
+    let res = { counts: {}, total: 0, runs: 0 };
+    try { const r = await fetch("/api/ultimate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: s.id, year: s.year, voter: S.voter, name: S.name }) }); if (r.ok) res = await r.json(); } catch {}
+    if (S.phase !== "champ") return;
+    const rows = Object.entries(res.counts || {}).map(([id, n]) => ({ s: songById(id), n })).filter((x) => x.s).sort((a, b) => b.n - a.n).slice(0, 10), tot = res.total || 0;
+    $("#ultTotal").textContent = `${(res.runs || tot).toLocaleString("en-US")} completed · ${tot.toLocaleString("en-US")} ${tot === 1 ? "player" : "players"}`;
+    $("#ultRank").innerHTML = rows.map(({ s: x, n }, k) => `<li class="${x.id === s.id ? "mine" : ""}"><b>#${k + 1}</b><img src="${esc(x.cover || x.mal || "")}" alt="" referrerpolicy="no-referrer"><span><em>${esc(x.title)}</em><small>${esc(x.artist)} · ${esc(x.anime)} · ${L(x.year)}</small></span><i>${tot ? Math.round((1000 * n) / tot) / 10 : 0}%</i></li>`).join("") || "<li>No results yet.</li>";
+  }
+  $("#ult").addEventListener("click", (e) => {
+    const u = e.target.closest("[data-u]");
+    if (u) { const a = u.dataset.u; if (a === "recap") return renderRecap(); if (a === "start") return ultStart(false); if (a === "restart") return ultStart(true); if (a === "done") return renderDone(); if (a === "menu") return renderTitle(); }
+    const card = e.target.closest(".card"); if (!card) return; const i = +card.dataset.i;
+    if (e.target.closest(".play")) { if (S.playing === i) return stopAudio(); return void play(i, FULL_MS, true); }
+    if (S.phase === "duel" && !e.target.closest("a")) ultChoose(i);
+  });
+  document.addEventListener("keydown", (e) => { if (S.phase === "duel" && $("#modal").hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ultChoose(e.key === "ArrowLeft" ? 0 : 1); } });
 
   function refreshRanks() {
     S.songs.forEach((s, i) => { const c = document.querySelector(`.card[data-i="${i}"]`); const k = S.order.indexOf(i);
@@ -602,7 +689,7 @@
   $("#years").addEventListener("click", (e) => { const b = e.target.closest("[data-y]"); if (b && !b.disabled) (SAVE() ? openOrResults : openYear)(+b.dataset.y); });
   $("#toTitle").addEventListener("click", renderTitle);
   $("#menuBtn").addEventListener("click", pauseMenu);
-  const mmAct = { play: renderMenu, random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
+  const mmAct = { play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
   $("#statsBack").addEventListener("click", renderTitle);
   $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.dataset.mode === S.mode) return;
     if (b.dataset.mode !== "anime" && !(AOS.songYears && AOS.songYears.length)) return toast("Most streamed songs mode is still being built.");
@@ -637,8 +724,15 @@
   $("#startBtn").addEventListener("click", () => { boostAudio(1); listen(); }); // set up the levelling player during the click so the browser allows it // set up the louder player during the click so the browser allows it
   document.addEventListener("pointerdown", wakeAudio);
   $("#game").addEventListener("click", skipClip);
+  $("#game").addEventListener("click", (e) => { // results of "Save one song": a click outside the cards goes on to the next year
+    if (S.phase !== "votes" || e.target.closest(".card, button, a, input")) return;
+    const ys = YRS(), k = ys.indexOf(S.year);
+    if (k < ys.length - 1) return openOrResults(ys[k + 1]);
+    if (allPicked()) return renderDone(true); // the last year is done: Ultimate Last One unlocks
+    const miss = ys.filter((y) => !pickedSong(y)); toast(`Save a song for ${miss.length} more ${miss.length === 1 ? "year" : "years"} to unlock Ultimate Last One`); openOrResults(miss[0]);
+  });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); if (!$("#modal").hidden) return closeModal(); if (inGame()) return pauseMenu(); if (!$("#menu").hidden || !$("#stats").hidden) return renderTitle(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (!$("#modal").hidden) return closeModal(); if (inGame()) return pauseMenu(); if (!$("#menu").hidden || !$("#stats").hidden || !$("#ult").hidden) return renderTitle(); return; }
     if (!$("#modal").hidden) return;
     if (S.phase === "listen" && (e.key === " " || e.key === "ArrowRight")) { e.preventDefault(); skipClip(); }
     if (S.phase === "title" && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); const n = $("#mainMenu").children.length; selectMM((S.mmSel + (e.key === "ArrowDown" ? 1 : n - 1)) % n); $("#mainMenu").children[S.mmSel].focus(); }
@@ -660,7 +754,8 @@
   $("#grid").addEventListener("click", (e) => {
     const card = e.target.closest(".card"); if (!card) return; const i = +card.dataset.i;
     if (e.target.closest(".play")) { if (S.phase === "loading" || S.phase === "ready" || S.phase === "listen") return; if (S.playing === i) return stopAudio(); return void play(i, FULL_MS, true); }
-    if (S.phase === "pick" && !e.target.closest("a")) { S.choice = S.choice === i ? -1 : i; return refreshPick(); }
+    if (S.phase === "pick" && e.target.closest(".savebtn")) { S.choice = i; return void savePick(); }
+    if (S.phase === "pick") return;
     if (S.phase !== "rank" || e.target.closest("a")) return;
     const k = S.order.indexOf(i); if (k >= 0) S.order.splice(k, 1); else S.order.push(i);
     refreshRanks();

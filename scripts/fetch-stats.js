@@ -197,7 +197,7 @@ async function fetchYear(year, { ytKey = process.env.YOUTUBE_API_KEY, lfKey = pr
   const rows = [];
   for (const song of AOS.list(year).slice(0, year >= 10000 ? 99 : 10)) { // song-mode years: count every candidate, the server plays the top 10
     const src = sources[song.id] || {}, cur = (stats[song.id] = stats[song.id] || {}), flags = [];
-    if (song.spn) cur.spotify = { streams: +song.spn, manual: true, source: "typed in songs.js (spn)" }; // a Spotify count you looked up yourself
+    if (song.spn != null) cur.spotify = { streams: +song.spn, manual: true, source: "typed in songs.js (spn)" }; // a Spotify count you looked up yourself
     // YouTube: keep the last top-5 total while YouTube refuses searches; a single-video stand-in is redone at the next refresh
     for (const [name, fn] of [["youtube", async () => { if (song.yt5 && ytKey) { try { const r = await youtubeFixed(song, ytKey); if (r) return r; } catch (e) { if (!quiet) console.log("  youtube views failed for " + song.title + ": " + e.message); } } try { const r = await youtubeTop(song, src, ytKey); if (r) return r; } catch (e) { if (!quiet) console.log("  youtube top-5 failed for " + song.title + ": " + e.message); if (e.blocked && cur.youtube) return cur.youtube; } const one = ytKey && (await youtubeViews(song, src, ytKey, cur.youtube && cur.youtube.videoId)); return one && { ...one, method: "single" }; }], ["lastfm", () => lfKey && lastfmPlays(song, src, lfKey)], ["spotify", () => kworbStreams(song, src)]]) {
       if (cur[name] && cur[name].manual) continue; // never overwrite numbers you typed by hand

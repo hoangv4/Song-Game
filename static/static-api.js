@@ -101,6 +101,20 @@
     return ok({ years: out });
   }
 
+  // ---- /api/ultimate: "Ultimate Last One" winners (POST saves yours, GET just reads) ----
+  async function ultimate(body) {
+    if (body && !songOf(body.year, body.id)) return ok({ error: "unknown song" }, 400);
+    let rows;
+    if (DB) rows = body ? await rpc("cast_ultimate", { p_voter: voter(), p_song: body.id, p_year: +body.year, p_name: name() }) : await rpc("ultimate_counts", {});
+    else {
+      const U = local.get("aos-local-ult", {}); if (body) { const v = voter(); U[v] = { id: body.id, runs: ((U[v] && U[v].runs) || 0) + 1 }; local.set("aos-local-ult", U); }
+      const c = {}; for (const v of Object.values(U)) { const e = (c[v.id] ||= { n: 0, runs: 0 }); e.n++; e.runs += v.runs || 1; }
+      rows = Object.entries(c).map(([song_id, e]) => ({ song_id, n: e.n, runs: e.runs }));
+    }
+    const counts = {}; let total = 0, runs = 0; for (const r of rows || []) { counts[r.song_id] = +r.n; total += +r.n; runs += +r.runs || +r.n; }
+    return ok({ counts, total, runs });
+  }
+
   window.fetch = async (input, init = {}) => {
     const url = typeof input === "string" ? input : input.url;
     if (!url.startsWith("/api/")) return realFetch(input, init);
@@ -112,6 +126,7 @@
         case "/api/rank": return await rank(body());
         case "/api/vote": return await vote(body());
         case "/api/votes": return await votes(q("year") ? +q("year") : null);
+        case "/api/ultimate": return await ultimate((init.method || "GET").toUpperCase() === "POST" ? body() : null);
       }
       return ok({ error: "not found" }, 404);
     } catch (e) { return ok({ error: e.message }, 500); }
