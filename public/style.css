@@ -386,6 +386,22 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 .recap-tile b { font-size: 14px; } .recap-tile span { font-size: 12px; color: var(--accent2); } .recap-tile small { font-size: 11px; color: var(--dim); }
 .mm.ult-mm { border-color: rgba(255, 215, 94, .55); } .mm.ult-mm i { color: #ffd75e; }
 @media (max-width: 640px) { .duel { grid-template-columns: 1fr; } .vs { font-size: 36px; } }
+/* final round: the last two songs */
+.ult.final::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1; background: radial-gradient(ellipse at 50% 55%, rgba(255, 200, 80, .16), transparent 60%); animation: finalBg 3s ease-in-out infinite; }
+@keyframes finalBg { 50% { opacity: .55; } }
+.final-tag { display: inline-block; padding: 4px 18px; border-radius: 999px; font-size: clamp(22px, 2.6vw, 32px); letter-spacing: .18em; color: #1a1200; background: linear-gradient(100deg, #ffd75e, #fff3c4 45%, #ffb000 55%, #ffd75e); background-size: 250% 100%; box-shadow: 0 0 24px rgba(255, 200, 80, .6); animation: finalTagIn .7s var(--ease) both, shine 2.6s linear .7s infinite; }
+@keyframes finalTagIn { from { transform: scale(2.2); opacity: 0; filter: blur(6px); } to { transform: none; opacity: 1; filter: none; } }
+@keyframes shine { to { background-position: -150% 0; } }
+.ult-head.final .ult-title { animation: finalTitle 2.4s ease-in-out infinite; }
+@keyframes finalTitle { 50% { text-shadow: 0 3px 0 #7a5200, 0 0 50px rgba(255, 200, 80, .8); } }
+.duel.final .art { border-color: #ffd75e; animation: finalGlow 1.8s ease-in-out infinite; }
+.duel.final .side:nth-child(3) .art { animation-delay: .9s; }
+@keyframes finalGlow { 0%, 100% { box-shadow: 0 0 0 2px rgba(255, 215, 94, .35), 0 0 22px rgba(255, 190, 60, .35); } 50% { box-shadow: 0 0 0 3px rgba(255, 215, 94, .7), 0 0 56px rgba(255, 190, 60, .75); } }
+.duel.final .side { animation: finalSlideL .8s var(--ease) backwards; } .duel.final .side:nth-child(3) { animation-name: finalSlideR; }
+@keyframes finalSlideL { from { transform: translateX(-60px); opacity: 0; } } @keyframes finalSlideR { from { transform: translateX(60px); opacity: 0; } }
+.duel.final .vs { font-size: clamp(56px, 8vw, 110px); animation: finalVsIn .6s var(--ease) both, finalVs 1.2s ease-in-out .6s infinite; color: #ffe27a; }
+@keyframes finalVs { 50% { transform: scale(1.12); text-shadow: 0 3px 0 #7a5200, 0 0 40px rgba(255, 120, 40, .9); } }
+@keyframes finalVsIn { from { transform: scale(3); opacity: 0; } }
 
 .ytbox.pre { opacity: 0; pointer-events: none; }
 .btn.small { font-size: 13px; padding: 4px 12px; margin-left: 10px; vertical-align: middle; }

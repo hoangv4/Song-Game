@@ -550,7 +550,7 @@
   const pickedSong = (y) => { const p = S.picks[y]; return p && AOS.list(y).find((x) => x.id === p.id); };
   const allPicked = () => ULT_YEARS().every((y) => pickedSong(y));
   const songById = (id) => { for (const y of ULT_YEARS()) { const s = AOS.list(y).find((x) => x.id === id); if (s) return s; } return null; };
-  function ultScreen(html) { stopAudio(); closeModal(true); $("#grid").innerHTML = ""; S.songs = []; S.year = null; show("ult"); $("#ult").innerHTML = html; }
+  function ultScreen(html) { stopAudio(); closeModal(true); $("#ult").classList.remove("final"); $("#grid").innerHTML = ""; S.songs = []; S.year = null; show("ult"); $("#ult").innerHTML = html; }
   function renderDone(fresh) {
     S.phase = "done";
     ultScreen(`<div class="ult-head"><h2 class="ult-title">${fresh ? "Every year saved!" : "Ultimate Last One"}</h2>
@@ -590,10 +590,12 @@
   function ultDuel() {
     const U = S.ult, a = songById(U.cur[0]), b = songById(U.cur[1]), left = U.cur.length + U.next.length;
     S.phase = "duel";
-    ultScreen(`<div class="ult-head"><h2 class="ult-title">Ultimate Last One</h2>
-        <p class="ult-sub">Round ${U.round} · ${left} left standing</p><p class="ult-hint">Press ♥ Save on the one you want to keep · click a card to listen · <kbd>←</kbd> <kbd>→</kbd></p></div>
-      <div class="duel">${[a, b].map((s, i) => `<div class="side" data-side="${i}"><div class="dyear">${L(s.year)}</div>${cardHTML(s, i)}</div>`).join(`<div class="vs">VS</div>`)}</div>
+    const fin = left === 2; // the last duel: decides the champion
+    ultScreen(`<div class="ult-head${fin ? " final" : ""}"><h2 class="ult-title">Ultimate Last One</h2>
+        <p class="ult-sub">${fin ? `<span class="final-tag">★ Final Round ★</span>` : `Round ${U.round} · ${left} left standing`}</p><p class="ult-hint">Press ♥ Save on the one you want to keep · click a card to listen · <kbd>←</kbd> <kbd>→</kbd></p></div>
+      <div class="duel${fin ? " final" : ""}">${[a, b].map((s, i) => `<div class="side" data-side="${i}"><div class="dyear">${L(s.year)}</div>${cardHTML(s, i)}</div>`).join(`<div class="vs">VS</div>`)}</div>
       <div class="ult-actions"><button class="btn ghost" data-u="restart">Start over</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
+    $("#ult").classList.toggle("final", fin);
     S.songs = [a, b]; S.songs.forEach((s) => { if (s.cover) s.art = s.cover; });
     document.querySelectorAll("#ult .card").forEach((c, i) => { const im = c.querySelector(".art img"); if (!im && S.songs[i].art) c.outerHTML = cardHTML(S.songs[i], i); });
     S.songs.forEach((s) => { if (s.preview || s.yt) return; lookup(s).then((hit) => { if (hit) { s.preview = hit.preview; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; } }); });
