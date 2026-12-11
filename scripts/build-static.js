@@ -24,7 +24,7 @@ const yearsOf = (list) => list.map((y) => {
   const ids = (y >= 10000 && counted ? all.slice().sort((a, b) => tot(b.id) - tot(a.id)) : all).slice(0, 10).map((s) => s.id);
   return { year: y, ready: ids.length >= 3 && ids.every((id) => tot(id) > 0), count: ids.length, ids };
 });
-const years = { anime: yearsOf(AOS.years), songs: yearsOf(AOS.songYears || []) };
+const years = { anime: yearsOf(AOS.years), songs: yearsOf(AOS.songYears || []), endings: yearsOf(AOS.edYears || []) };
 
 // song clips found by the server (pins in songs.js win, same as server.js)
 const T = {};
@@ -50,5 +50,5 @@ fs.writeFileSync(path.join(OUT, "game-data.js"), "// Made by scripts/build-stati
 fs.writeFileSync(path.join(OUT, ".nojekyll"), ""); // tells GitHub Pages to serve the files as they are
 
 const ready = (m) => years[m].filter((y) => y.ready).length + "/" + years[m].length;
-console.log(`docs/ built: ${Object.keys(S).length} songs with numbers, ${Object.keys(T).length} clips, years ready: anime ${ready("anime")}, songs ${ready("songs")}.`);
+console.log(`docs/ built: ${Object.keys(S).length} songs with numbers, ${Object.keys(T).length} clips, years ready: anime ${ready("anime")}, songs ${ready("songs")}, endings ${ready("endings")}.`);
 if (missing.length) console.log(`No clip saved for ${missing.length} song(s); the game will search for them in the browser: ${missing.slice(0, 8).join(", ")}${missing.length > 8 ? "…" : ""}`);

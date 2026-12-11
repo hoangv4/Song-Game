@@ -254,7 +254,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (u.pathname === "/api/years") {
       const keys = !!process.env.YOUTUBE_API_KEY;
-      return json(res, 200, { demo: DEMO, help: !DEMO && !keys ? "To fill in the stream numbers, add a free YouTube API key to a .env file and restart (see README)." : "", fetching: [...fetching.keys()], progress: Object.fromEntries(fetching), years: (u.searchParams.get("mode") === "songs" ? AOS.songYears : AOS.years).map((y) => { const ids = pick(y).map((x) => x.id); return { year: y, ready: totalsFor(y).ready, count: ids.length, ids }; }) }); // song-mode years are stored as 10000 + year
+      return json(res, 200, { demo: DEMO, help: !DEMO && !keys ? "To fill in the stream numbers, add a free YouTube API key to a .env file and restart (see README)." : "", fetching: [...fetching.keys()], progress: Object.fromEntries(fetching), years: (u.searchParams.get("mode") === "songs" ? AOS.songYears : u.searchParams.get("mode") === "endings" ? AOS.edYears || [] : AOS.years).map((y) => { const ids = pick(y).map((x) => x.id); return { year: y, ready: totalsFor(y).ready, count: ids.length, ids }; }) }); // song-mode years are stored as 10000 + year
     }
     // ---- "Save one song" votes ----
     if (u.pathname === "/api/vote" && req.method === "POST") {

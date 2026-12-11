@@ -2,7 +2,11 @@
   const FULL_MS = 30000; // clicking ▶ afterwards plays the whole 30s preview
   const SOLO_YEARS = "all"; // years that show one card at a time while listening: "all", or e.g. new Set([2010, 2011])
   const SONGY = () => S.mode === "songs" || S.mode === "save"; // both use the 10 most streamed songs per year
-  const YRS = () => (SONGY() && AOS.songYears && AOS.songYears.length ? AOS.songYears : AOS.years); // years of the current game mode
+  const ED = () => S.mode === "save" && S.kind === "ed"; // "Save one song" endings (separate picks, votes and Ultimate)
+  const YRS = () => (ED() ? AOS.edYears || [] : SONGY() && AOS.songYears && AOS.songYears.length ? AOS.songYears : AOS.years); // years of the current game mode
+  const KK = (k) => k + (ED() ? "-ed" : ""); // storage key of the current kind
+  const VID = () => S.voter + (ED() ? "-ed" : ""); // endings vote under their own player id, so matches and Ultimate stay separate
+  const W = (one) => (ED() ? (one ? "ending" : "endings") : one ? "opening" : "openings");
   const L = (y) => (AOS.label ? AOS.label(y) : y); // song-mode years are stored as 10000 + year
   const isSolo = (y) => SOLO_YEARS === "all" || SOLO_YEARS.has(y);
   const $ = (s) => document.querySelector(s);
@@ -12,10 +16,11 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
 
-  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.45), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: "save" /* the other two modes are not finished yet */, plays: store.get("aos-plays", {}), picks: store.get("aos-picks", {}), voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
+  const S = { year: null, songs: [], phase: "menu", token: 0, playing: -1, muted: store.get("aos-muted", false), vol: store.get("aos-vol", 0.45), scores: store.get("aos-rank-scores", {}), history: store.get("aos-history", {}), mode: "save" /* the other two modes are not finished yet */, plays: store.get("aos-plays", {}), kind: store.get("aos-kind", "op") === "ed" ? "ed" : "op", picks: {}, voter: store.get("aos-voter", null), name: store.get("aos-name", ""),
     clipMs: store.get("aos-clip", 10000), countdown: store.get("aos-countdown", true), calm: store.get("aos-calm", false), paused: false, info: null };
   if (!S.voter) { S.voter = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set("aos-voter", S.voter); } // one vote per year per browser; voting again changes it
   const SAVE = () => S.mode === "save";
+  S.picks = store.get(KK("aos-picks"), {});
   // settings: clipMs = how long each opening plays on the first listen; countdown = 3-2-1 before it starts; calm = fewer animations
   const plainAudio = new Audio();
   plainAudio.preload = "auto";
@@ -299,7 +304,8 @@
       ? `<div class="stat"><b>${played.length}/${info.years.length}</b><small>Years played</small></div><div class="stat"><b>${avg}</b><small>Average best</small></div><div class="stat"><b>${tops}</b><small>S ranks</small></div>`
       : `<div class="stat"><b>${info.years.length}</b><small>Years</small></div><div class="stat"><b>${info.years.reduce((a, y) => a + y.count, 0)}</b><small>Openings</small></div>`;
     $("#modeSwitch").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
-    $("#modeNote").textContent = SAVE() ? "Save your favourite of each year's 10 most streamed openings, then see what everyone else picked" : S.mode === "songs" ? "Each year's 10 most streamed anime openings" : "Openings from each year's 10 most popular anime";
+    const ks = $("#kindSwitch"); if (ks) { ks.hidden = !SAVE() || !(AOS.edYears && AOS.edYears.length); ks.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.kind)); }
+    $("#modeNote").textContent = SAVE() ? `Save your favourite of each year's 10 most streamed ${W()}, then see what everyone else picked` : S.mode === "songs" ? "Each year's 10 most streamed anime openings" : "Openings from each year's 10 most popular anime";
     $("#mainMenu [data-act=ult]").hidden = !(SAVE() && allPicked());
     const ry = resumeYear(), rb = $("#mainMenu [data-act=resume]");
     rb.hidden = ry == null; if (ry != null) { rb.dataset.y = ry; $("#resumeSub").textContent = `Continue from ${L(ry)}`; }
@@ -310,19 +316,19 @@
   function selectMM(k) { const b = mmList(); b.forEach((x, i) => x.classList.toggle("sel", i === k)); S.mmSel = k; }
   function resetPicks(btn) { // first click asks, second click clears
     if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = "Click again to confirm"; return; }
-    S.picks = {}; store.set("aos-picks", {}); store.set("aos-ult", null); btn.textContent = "Done"; btn.disabled = true; toast("Your saved songs were reset.");
+    S.picks = {}; store.set(KK("aos-picks"), {}); store.set(KK("aos-ult"), null); store.set(KK("aos-ult-last"), null); btn.textContent = "Done"; btn.disabled = true; toast("Your saved songs were reset.");
     if (S.phase === "menu") renderMenu(); if (S.phase === "title") renderTitle();
   }
   // Resume: back to the year you were on when you left (or the next one you have not finished), per game mode
   const doneYear = (y) => (SAVE() ? !!S.picks[y] : !!S.history[y]);
   function resumeYear() {
-    const ys = YRS(), last = (store.get("aos-last", {}) || {})[S.mode];
+    const ys = YRS(), last = (store.get("aos-last", {}) || {})[KK(S.mode)];
     if (!ys.some(doneYear) && !ys.includes(last)) return null; // nothing started yet: Play is the way in
     const k = Math.max(0, ys.indexOf(last));
     for (let j = 0; j < ys.length; j++) { const y = ys[(k + j) % ys.length]; if (!doneYear(y)) return y; }
     return null; // every year finished
   }
-  function rememberYear(y) { const m = store.get("aos-last", {}) || {}; m[S.mode] = y; store.set("aos-last", m); }
+  function rememberYear(y) { const m = store.get("aos-last", {}) || {}; m[KK(S.mode)] = y; store.set("aos-last", m); }
   function playFromStart() { const y = YRS()[0]; (SAVE() ? openOrResults : openYear)(y); } // Play always starts on the first year
   async function randomYear() {
     const info = S.info || (await fetchYears());
@@ -379,7 +385,7 @@
   function howPanel(back) {
     if (SAVE()) return openModal(`<h2 id="modalTitle">How to play</h2><p class="sub">Save one song from each year.</p>
       <ol class="steps">
-        <li><b>1</b><span>Pick a year. You hear its 10 most streamed anime openings, ${S.clipMs / 1000} seconds each. Click or press <kbd>Space</kbd> to skip ahead.</span></li>
+        <li><b>1</b><span>Pick a year. You hear its 10 most streamed anime ${W()}, ${S.clipMs / 1000} seconds each. Click or press <kbd>Space</kbd> to skip ahead.</span></li>
         <li><b>2</b><span>Press <b>Save</b> on the one song you would keep. Tap ▶ on any card to hear 30 seconds again.</span></li>
         <li><b>3</b><span>See what share of all players saved each song. Click anywhere outside the cards to go to the next year. You can change your pick later; your vote moves with it.</span></li>
       </ol>`, back);
@@ -415,7 +421,7 @@
   async function openYear(year) {
     stopAudio(); S.year = year; rememberYear(year); S.phase = "loading"; S.order = [];
     let ids = null; // "Most streamed songs" years: the server says which 10 candidates have the most streams
-    if (year >= 10000) { try { const r = await fetch("/api/years?mode=songs"); if (r.ok) ids = ((await r.json()).years.find((y) => y.year === year) || {}).ids; } catch {} if (S.year !== year) return; }
+    if (year >= 10000) { try { const r = await fetch("/api/years?mode=" + (year < 12000 ? "endings" : "songs")); if (r.ok) ids = ((await r.json()).years.find((y) => y.year === year) || {}).ids; } catch {} if (S.year !== year) return; }
     const all = AOS.list(year), chosen = ids ? ids.map((id) => all.find((x) => x.id === id)).filter(Boolean) : [];
     S.songs = shuffle(chosen.length >= 3 ? chosen : all.slice(0, 10)); S.songs.forEach((s) => { if (s.cover) s.art = s.cover; }); // cards show the anime's official art
     S.paused = false; closeModal(true); show("game"); setBar({});
@@ -437,7 +443,7 @@
     if (S.year !== year) return;
     preloadYT(S.songs[0]);
     S.phase = "ready"; $("#hint").textContent = isSolo(year) ? `Press start. You will hear each opening for ${S.clipMs / 1000} seconds, one at a time.` : `Press start. Each opening plays for ${S.clipMs / 1000} seconds, then you rank them.`;
-    if (SAVE()) $("#hint").textContent = `Press start. You will hear each opening for ${S.clipMs / 1000} seconds, then save your favourite.`;
+    if (SAVE()) $("#hint").textContent = `Press start. You will hear each ${W(1)} for ${S.clipMs / 1000} seconds, then save your favourite.`;
     setBar({ skip: false }); $("#start").hidden = false;
   }
 
@@ -498,10 +504,10 @@
     stopAudio(); S.phase = "saving"; $("#hint").textContent = "Saving your pick…";
     let res;
     try {
-      const r = await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ year: S.year, id: s.id, ids: S.songs.map((x) => x.id), voter: S.voter, name: S.name }) });
+      const r = await fetch("/api/vote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ year: S.year, id: s.id, ids: S.songs.map((x) => x.id), voter: VID(), name: S.name }) });
       res = await r.json(); if (!r.ok) throw new Error(res.error || "request failed");
     } catch (e) { toast("Could not save: " + e.message); S.phase = "pick"; refreshPick(); return; }
-    S.picks[S.year] = { id: s.id, ids: S.songs.map((x) => x.id), at: new Date().toISOString().slice(0, 10) }; store.set("aos-picks", S.picks);
+    S.picks[S.year] = { id: s.id, ids: S.songs.map((x) => x.id), at: new Date().toISOString().slice(0, 10) }; store.set(KK("aos-picks"), S.picks);
     showVotes(res, s.id, false);
   }
   function showVotes(res, pickedId, saved) {
@@ -546,7 +552,7 @@
   }
 
   // ---------- after "Save one song": recap and Ultimate Last One (keep one of two until one song is left) ----------
-  const ULT_YEARS = () => (AOS.songYears && AOS.songYears.length ? AOS.songYears : AOS.years);
+  const ULT_YEARS = () => (ED() ? AOS.edYears || [] : AOS.songYears && AOS.songYears.length ? AOS.songYears : AOS.years);
   const pickedSong = (y) => { const p = S.picks[y]; return p && AOS.list(y).find((x) => x.id === p.id); };
   const allPicked = () => ULT_YEARS().every((y) => pickedSong(y));
   const songById = (id) => { for (const y of ULT_YEARS()) { const s = AOS.list(y).find((x) => x.id === id); if (s) return s; } return null; };
@@ -554,7 +560,7 @@
   function renderDone(fresh) {
     S.phase = "done";
     ultScreen(`<div class="ult-head"><h2 class="ult-title">${fresh ? "Every year saved!" : "Ultimate Last One"}</h2>
-      <p class="ult-sub">You saved one opening from each of the ${ULT_YEARS().length} years.</p></div>
+      <p class="ult-sub">You saved one ${W(1)} from each of the ${ULT_YEARS().length} years.</p></div>
       <nav class="main-menu ult-menu">
         <button class="mm" data-u="recap"><i>☰</i><span>Recap<small>The song you saved from every year</small></span></button>
         <button class="mm primary" data-u="start"><i>♛</i><span>Ultimate Last One<small>Keep one of two until only your best song is left</small></span></button>
@@ -572,9 +578,9 @@
       <div class="ult-actions"><button class="btn primary" data-u="start">Ultimate Last One ♛</button><button class="btn ghost" data-u="menu">Return to menu</button></div>`);
   }
   // U: { round, cur: song ids still to play this round, next: winners so far, champ }
-  function ultNew() { const U = { round: 1, cur: shuffle(ULT_YEARS().map((y) => pickedSong(y)).filter(Boolean).map((s) => s.id)), next: [], champ: null, out: [] }; store.set("aos-ult", U); return U; }
+  function ultNew() { const U = { round: 1, cur: shuffle(ULT_YEARS().map((y) => pickedSong(y)).filter(Boolean).map((s) => s.id)), next: [], champ: null, out: [] }; store.set(KK("aos-ult"), U); return U; }
   function ultStart(again) {
-    let U = store.get("aos-ult", null);
+    let U = store.get(KK("aos-ult"), null);
     const ok = U && !U.champ && [...U.cur, ...U.next].every((id) => songById(id));
     if (again || !ok) U = ultNew();
     S.ult = U; ultStep();
@@ -583,10 +589,10 @@
     const U = S.ult;
     if (U.cur.length === 1) U.next.push(U.cur.shift()); // odd one out: straight through to the next round
     if (!U.cur.length) {
-      if (U.next.length <= 1) { U.champ = U.next[0] || null; store.set("aos-ult", U); store.set("aos-ult-last", { champ: U.champ, out: U.out || [], at: Date.now() }); return ultChampion(); }
+      if (U.next.length <= 1) { U.champ = U.next[0] || null; store.set(KK("aos-ult"), U); store.set(KK("aos-ult-last"), { champ: U.champ, out: U.out || [], at: Date.now() }); return ultChampion(); }
       U.round++; U.cur = shuffle(U.next); U.next = [];
     }
-    store.set("aos-ult", U); ultDuel();
+    store.set(KK("aos-ult"), U); ultDuel();
   }
   function ultDuel() {
     const U = S.ult, a = songById(U.cur[0]), b = songById(U.cur[1]), left = U.cur.length + U.next.length;
@@ -606,7 +612,7 @@
     const U = S.ult, win = U.cur[i]; S.phase = "duel-anim"; stopAudio();
     const sides = document.querySelectorAll("#ult .side"); sides.forEach((x, k) => x.classList.add(k === i ? "keep" : "out"));
     (U.out ||= []).push({ id: U.cur[1 - i], round: U.round, left: U.cur.length + U.next.length }); // who went out, and when: gives the final ranking
-    U.next.push(win); U.cur.splice(0, 2); store.set("aos-ult", U);
+    U.next.push(win); U.cur.splice(0, 2); store.set(KK("aos-ult"), U);
     setTimeout(ultStep, S.calm ? 150 : 650);
   }
   async function ultChampion() {
@@ -619,14 +625,15 @@
     S.songs = [s]; lookup(s).then((hit) => { if (hit) { s.preview = hit.preview; s.yt = hit.yt || s.yt; if (s.yt && !s.preview && !s.start) s.start = 12; } });
     if (!S.calm) confetti(120);
     let res = { counts: {}, total: 0, runs: 0 };
-    try { const r = await fetch("/api/ultimate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: s.id, year: s.year, voter: S.voter, name: S.name }) }); if (r.ok) res = await r.json(); } catch {}
+    try { const r = await fetch("/api/ultimate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: s.id, year: s.year, voter: VID(), name: S.name }) }); if (r.ok) res = await r.json(); } catch {}
+    { const c = {}; let t = 0; for (const [id, n] of Object.entries(res.counts || {})) if (songById(id)) { c[id] = n; t += n; } res = { counts: c, total: t, runs: t }; } // only this kind's songs (openings or endings)
     if (S.phase !== "champ") return;
     const rows = Object.entries(res.counts || {}).map(([id, n]) => ({ s: songById(id), n })).filter((x) => x.s).sort((a, b) => b.n - a.n).slice(0, 10), tot = res.total || 0;
     $("#ultTotal").textContent = `${(res.runs || tot).toLocaleString("en-US")} completed · ${tot.toLocaleString("en-US")} ${tot === 1 ? "player" : "players"}`;
     $("#ultRank").innerHTML = rows.map(({ s: x, n }, k) => `<li class="${x.id === s.id ? "mine" : ""}"><b>#${k + 1}</b><img src="${esc(x.cover || x.mal || "")}" alt="" referrerpolicy="no-referrer"><span><em>${esc(x.title)}</em><small>${esc(x.artist)} · ${esc(x.anime)} · ${L(x.year)}</small></span><i>${tot ? Math.round((1000 * n) / tot) / 10 : 0}%</i></li>`).join("") || "<li>No results yet.</li>";
   }
   // ---------- after Ultimate Last One: your results (and sharing them), then who your picks match ----------
-  const lastRun = () => { const R = store.get("aos-ult-last", null); return R && songById(R.champ) ? R : null; };
+  const lastRun = () => { const R = store.get(KK("aos-ult-last"), null); return R && songById(R.champ) ? R : null; };
   function finalOrder() { // champion first, then the songs that lasted longest
     const R = lastRun(); if (!R) return [];
     const out = (R.out || []).slice().reverse().map((o) => ({ s: songById(o.id), round: o.round })).filter((x) => x.s);
@@ -651,7 +658,7 @@
   const siteUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
   function resultsText() {
     const l = finalOrder();
-    return [`My BakaBeats Ultimate Last One ♛`, ...l.slice(0, 5).map(({ s }, k) => `${k === 0 ? "♛" : "#" + (k + 1)} ${s.title} – ${s.artist} (${s.anime}, ${L(s.year)})`), `Play: ${siteUrl()}`].join("\n");
+    return [`My BakaBeats Ultimate Last One ♛${ED() ? " (endings)" : ""}`, ...l.slice(0, 5).map(({ s }, k) => `${k === 0 ? "♛" : "#" + (k + 1)} ${s.title} – ${s.artist} (${s.anime}, ${L(s.year)})`), `Play: ${siteUrl()}`].join("\n");
   }
   async function copyResults(btn) {
     try { await navigator.clipboard.writeText(resultsText()); btn.textContent = "Copied!"; } catch { toast("Could not copy. Your browser blocked it."); }
@@ -668,7 +675,7 @@
       if (img) { const r = Math.max(S / img.width, S / img.height), w = img.width * r, h = img.height * r; x.drawImage(img, X + (S - w) / 2, Y + (S - h) / 2, w, h); } x.restore(); };
     const fit = (t, max, font) => { x.font = font; let s = t; while (x.measureText(s).width > max && s.length > 3) s = s.slice(0, -2) + "…"; return s; };
     x.textAlign = "center"; x.fillStyle = "#ffd75e"; x.font = '96px "Bebas Neue", Impact, sans-serif'; x.fillText("ULTIMATE LAST ONE", W / 2, 120);
-    x.fillStyle = "#cfe6ff"; x.font = '34px "Bebas Neue", Impact, sans-serif'; x.fillText("MY BAKABEATS CHAMPION", W / 2, 168);
+    x.fillStyle = "#cfe6ff"; x.font = '34px "Bebas Neue", Impact, sans-serif'; x.fillText(ED() ? "MY BAKABEATS ENDING CHAMPION" : "MY BAKABEATS CHAMPION", W / 2, 168);
     const S0 = 440, X0 = (W - S0) / 2, Y0 = 200; x.shadowColor = "rgba(255,200,80,.7)"; x.shadowBlur = 50; x.fillStyle = "#ffd75e"; x.beginPath(); x.roundRect(X0 - 8, Y0 - 8, S0 + 16, S0 + 16, 34); x.fill(); x.shadowBlur = 0; cover(imgs[0], X0, Y0, S0);
     const c0 = l[0].s; x.fillStyle = "#fff"; x.font = '600 46px Inter, sans-serif'; x.fillText(fit(c0.title, 960, x.font), W / 2, Y0 + S0 + 70);
     x.fillStyle = "#a9d6ff"; x.font = '30px Inter, sans-serif'; x.fillText(fit(`${c0.artist} · ${c0.anime} · ${L(c0.year)}`, 980, x.font), W / 2, Y0 + S0 + 114);
@@ -699,7 +706,7 @@
       <p class="match-note">${S.name ? `Other players see you as <b>${esc(S.name)}</b>.` : "Add your name on Your results (or in Settings) so other players can see who they match with."}</p>
       <div class="ult-actions"><button class="btn ghost" data-u="results">Your results</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
     const mine = Object.fromEntries(ULT_YEARS().map((y) => [y, pickedSong(y)]).filter(([, s]) => s).map(([y, s]) => [y, s.id]));
-    const [all, m] = await Promise.all([fetch("/api/votes").then((r) => r.json()).catch(() => null), fetch("/api/matches?voter=" + encodeURIComponent(S.voter)).then((r) => r.json()).catch(() => null)]);
+    const [all, m] = await Promise.all([fetch("/api/votes").then((r) => r.json()).catch(() => null), fetch("/api/matches?voter=" + encodeURIComponent(VID())).then((r) => r.json()).catch(() => null)]);
     if (S.phase !== "matches") return;
     // how often you agreed with the crowd (the most saved song of each year)
     let fav = 0, yrs = 0; const odd = [];
@@ -717,7 +724,7 @@
   async function saveEndName(form) {
     const inp = form.querySelector("input"), btn = form.querySelector("button"), n = inp.value.trim().slice(0, 30);
     S.name = n; store.set("aos-name", n); btn.disabled = true; btn.textContent = "Saving…";
-    try { const r = await fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter, name: n }) }); if (!r.ok) throw 0; btn.textContent = n ? "Saved ✓" : "Removed ✓"; }
+    try { const r = await fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter, name: n }) }); if (!r.ok) throw 0; fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter + "-ed", name: n }) }).catch(() => {}); btn.textContent = n ? "Saved ✓" : "Removed ✓"; }
     catch { btn.textContent = "Save name"; toast("Could not save your name right now."); }
     btn.disabled = false; setTimeout(() => { if (btn.isConnected) btn.textContent = "Save name"; }, 2200);
   }
@@ -882,6 +889,8 @@
   $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.disabled || b.dataset.mode === S.mode) return;
     if (b.dataset.mode !== "anime" && !(AOS.songYears && AOS.songYears.length)) return toast("Most streamed songs mode is still being built.");
     S.mode = b.dataset.mode; store.set("aos-mode", S.mode); renderTitle(); });
+  const kindSw = $("#kindSwitch"); if (kindSw) kindSw.addEventListener("click", (e) => { const b = e.target.closest("[data-kind]"); if (!b || b.dataset.kind === S.kind) return;
+    S.kind = b.dataset.kind; store.set("aos-kind", S.kind); S.picks = store.get(KK("aos-picks"), {}); renderTitle(); });
   $("#statsBody").addEventListener("click", (e) => { const b = e.target.closest("[data-sy]"); if (b) (SAVE() ? showPicked : showSaved)(+b.dataset.sy); });
   $("#mainMenu").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) mmAct[b.dataset.act](); });
   $("#mainMenu").addEventListener("mouseover", (e) => { const b = e.target.closest(".mm"); if (b) selectMM([...b.parentElement.children].indexOf(b)); });
@@ -908,7 +917,7 @@
       else { e.target.dataset.armed = 1; e.target.textContent = "Click again to confirm"; }
     }
   });
-  $("#modalBody").addEventListener("change", (e) => { if (e.target.id === "setName") fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter, name: S.name }) }).catch(() => {}); }); // put the new name on earlier picks too
+  $("#modalBody").addEventListener("change", (e) => { if (e.target.id === "setName") fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter, name: S.name }) }).catch(() => {}); fetch("/api/name", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ voter: S.voter + "-ed", name: S.name }) }).catch(() => {}); }); // put the new name on earlier picks too
   $("#modalBody").addEventListener("input", (e) => { if (e.target.id === "setName") { S.name = e.target.value.trim().slice(0, 30); store.set("aos-name", S.name); } if (e.target.id === "setVol") { $("#vol").value = e.target.value; $("#vol").dispatchEvent(new Event("input")); } });
   $("#lock").addEventListener("click", () => (S.phase === "pick" ? savePick() : lock()));
   $("#startBtn").addEventListener("click", () => { boostAudio(1); listen(); }); // set up the levelling player during the click so the browser allows it // set up the louder player during the click so the browser allows it

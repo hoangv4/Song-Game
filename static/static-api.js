@@ -56,11 +56,11 @@
   }
 
   // ---- /api/years ----
-  const years = (mode) => ok({ demo: false, help: "", fetching: [], progress: {}, years: D.years[mode === "songs" ? "songs" : "anime"] || [] });
+  const years = (mode) => ok({ demo: false, help: "", fetching: [], progress: {}, years: D.years[mode === "songs" ? "songs" : mode === "endings" ? "endings" : "anime"] || [] });
 
   // ---- /api/rank: score a ranking (same maths as server.js), save it, and get everyone's averages ----
   async function rank(body) {
-    const { year, order } = body, ids = (D.years[year >= 10000 ? "songs" : "anime"].find((y) => y.year === year) || {}).ids || [];
+    const { year, order } = body, ids = (D.years[year >= 12000 ? "songs" : year >= 10000 ? "endings" : "anime"].find((y) => y.year === year) || {}).ids || [];
     if (!ids.length) return ok({ error: "bad year" }, 400);
     if (!Array.isArray(order) || order.length !== ids.length || new Set(order).size !== ids.length || !order.every((id) => ids.includes(id))) return ok({ error: "order must rank every song once" }, 400);
     const rows = ids.map((id) => { const x = D.stats[id] || {}; return { id, youtube: x.y ?? null, spotify: x.s ?? null, total: (x.y || 0) + (x.s || 0), asOf: x.d || null }; });
@@ -81,15 +81,15 @@
   }
 
   // ---- /api/vote and /api/votes: "Save one song" ----
-  const voter = () => local.get("aos-voter", "") || "anon-" + Math.random().toString(36).slice(2, 12);
+  const voter = (asked) => { const me = local.get("aos-voter", "") || "anon-" + Math.random().toString(36).slice(2, 12); return asked === me + "-ed" ? asked : me; }; // endings use "<id>-ed"
   const name = () => local.get("aos-name", "");
   const tallyFrom = (rows, year) => { const counts = {}; let total = 0; for (const r of rows || []) if (r.year === year) { counts[r.song_id] = +r.n; total += +r.n; } return { year, counts, total }; };
   function localVotes() { return local.get("aos-local-votes", {}); }
   async function vote(body) {
     const { year, id, ids } = body;
     if (!songOf(year, id)) return ok({ error: "unknown song" }, 400);
-    if (DB) return ok(tallyFrom(await rpc("cast_vote", { p_year: year, p_voter: voter(), p_song: id, p_name: name(), p_shown: (ids || []).slice(0, 10) }), year));
-    const V = localVotes(); (V[year] ||= {})[voter()] = id; local.set("aos-local-votes", V);
+    if (DB) return ok(tallyFrom(await rpc("cast_vote", { p_year: year, p_voter: voter(body.voter), p_song: id, p_name: name(), p_shown: (ids || []).slice(0, 10) }), year));
+    const V = localVotes(); (V[year] ||= {})[voter(body.voter)] = id; local.set("aos-local-votes", V);
     return votes(year);
   }
   async function votes(year) {
@@ -105,9 +105,9 @@
   async function ultimate(body) {
     if (body && !songOf(body.year, body.id)) return ok({ error: "unknown song" }, 400);
     let rows;
-    if (DB) rows = body ? await rpc("cast_ultimate", { p_voter: voter(), p_song: body.id, p_year: +body.year, p_name: name() }) : await rpc("ultimate_counts", {});
+    if (DB) rows = body ? await rpc("cast_ultimate", { p_voter: voter(body.voter), p_song: body.id, p_year: +body.year, p_name: name() }) : await rpc("ultimate_counts", {});
     else {
-      const U = local.get("aos-local-ult", {}); if (body) { const v = voter(); U[v] = { id: body.id, runs: ((U[v] && U[v].runs) || 0) + 1 }; local.set("aos-local-ult", U); }
+      const U = local.get("aos-local-ult", {}); if (body) { const v = voter(body.voter); U[v] = { id: body.id, runs: ((U[v] && U[v].runs) || 0) + 1 }; local.set("aos-local-ult", U); }
       const c = {}; for (const v of Object.values(U)) { const e = (c[v.id] ||= { n: 0, runs: 0 }); e.n++; e.runs += v.runs || 1; }
       rows = Object.entries(c).map(([song_id, e]) => ({ song_id, n: e.n, runs: e.runs }));
     }
@@ -116,15 +116,15 @@
   }
 
   // ---- /api/matches: the players whose "Save one song" picks are most like yours ----
-  async function matches() {
+  async function matches(asked) {
     if (!DB) return ok({ matches: [] }); // without the shared database there is no one else to compare with
-    const rows = await rpc("ultimate_matches", { p_voter: voter() });
+    const rows = await rpc("ultimate_matches", { p_voter: voter(asked) });
     return ok({ matches: (rows || []).map((r) => ({ name: r.name || "", same: +r.same, common: +r.common, songs: r.songs || [], champ: r.champ || null })) });
   }
 
   // ---- /api/name: put the player's name on their earlier picks too ----
   async function setName(body) {
-    if (DB) await rpc("set_name", { p_voter: voter(), p_name: String(body.name || "").slice(0, 30) });
+    if (DB) await rpc("set_name", { p_voter: voter(body.voter), p_name: String(body.name || "").slice(0, 30) });
     return ok({ ok: true });
   }
 
@@ -139,7 +139,7 @@
         case "/api/rank": return await rank(body());
         case "/api/vote": return await vote(body());
         case "/api/votes": return await votes(q("year") ? +q("year") : null);
-        case "/api/matches": return await matches();
+        case "/api/matches": return await matches(q("voter"));
         case "/api/name": return await setName(body());
         case "/api/ultimate": return await ultimate((init.method || "GET").toUpperCase() === "POST" ? body() : null);
       }
