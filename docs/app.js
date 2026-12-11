@@ -599,7 +599,7 @@
     S.phase = "duel";
     const fin = left === 2; // the last duel: decides the champion
     ultScreen(`<div class="ult-head${fin ? " final" : ""}"><h2 class="ult-title">Ultimate Last One</h2>
-        <p class="ult-sub">${fin ? `<span class="final-tag">★ Final Round ★</span>` : `Round ${U.round} · ${left} left standing`}</p><p class="ult-hint">Press ♥ Save on the one you want to keep · click a card to listen · <kbd>←</kbd> <kbd>→</kbd></p></div>
+        <p class="ult-sub">${fin ? `<span class="final-tag">★ Final Round ★</span>` : `Round ${U.round} · ${left} left standing`}</p><p class="ult-hint">Press ♥ Save on the one you want to keep · click a card or press <kbd>←</kbd> <kbd>→</kbd> to listen</p></div>
       <div class="duel${fin ? " final" : ""}">${[a, b].map((s, i) => `<div class="side" data-side="${i}"><div class="dyear">${L(s.year)}</div>${cardHTML(s, i)}</div>`).join(`<div class="vs">VS</div>`)}</div>
       <div class="ult-actions"><button class="btn ghost" data-u="restart">Start over</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
     $("#ult").classList.toggle("final", fin);
@@ -737,7 +737,7 @@
     if (S.phase === "duel" && e.target.closest(".savebtn")) return ultChoose(i); // only the Save button keeps a song, so a stray click can't pick one
     if (S.phase === "duel" && !e.target.closest("a")) { if (S.playing === i) return stopAudio(); play(i, FULL_MS, true); } // anywhere else on the card: listen
   });
-  document.addEventListener("keydown", (e) => { if (S.phase === "duel" && $("#modal").hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ultChoose(e.key === "ArrowLeft" ? 0 : 1); } });
+  document.addEventListener("keydown", (e) => { if (S.phase === "duel" && $("#modal").hidden && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); const i = e.key === "ArrowLeft" ? 0 : 1; if (S.playing === i) stopAudio(); else play(i, FULL_MS, true); } }); // arrows listen; only ♥ Save keeps a song
 
   function refreshRanks() {
     S.songs.forEach((s, i) => { const c = document.querySelector(`.card[data-i="${i}"]`); const k = S.order.indexOf(i);

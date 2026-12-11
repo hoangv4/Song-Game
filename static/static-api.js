@@ -47,11 +47,12 @@
     const song = songOf(year, id); if (!song) return ok({ error: "unknown song" }, 404);
     const hit = D.tracks[id];
     if (avoid) { // the clip would not play: try a fresh Deezer link, else let the game look it up itself
-      if (hit && hit.source === "deezer") { try { const h = await freshDeezer(song, hit.preview); if (h && h.preview !== avoid) return ok({ hit: h }); } catch {} }
+      if (song.deezer || (hit && hit.source === "deezer")) { try { const h = await freshDeezer(song, hit && hit.preview); if (h && h.preview !== avoid) return ok({ hit: h }); } catch {} }
       return ok({ hit: song.ytv ? { yt: song.ytv } : null });
     }
+    if (song.deezer && !(hit && hit.yt)) { try { const h = await freshDeezer(song, hit && hit.preview); if (h) return ok({ hit: h }); } catch {} } // pinned Deezer track: always that recording
     if (!hit) return ok({ hit: null, transient: true }); // game falls back to Apple Music / YouTube from the browser
-    if (hit.source === "deezer" || (song.deezer && !hit.yt)) { try { const h = await freshDeezer(song, hit.preview); if (h) return ok({ hit: h }); } catch {} return ok({ hit: null, transient: true }); }
+    if (hit.source === "deezer") { try { const h = await freshDeezer(song, hit.preview); if (h) return ok({ hit: h }); } catch {} return ok({ hit: null, transient: true }); }
     return ok({ hit });
   }
 
