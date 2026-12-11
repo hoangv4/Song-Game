@@ -20,7 +20,12 @@
     clipMs: store.get("aos-clip", 10000), countdown: store.get("aos-countdown", true), calm: store.get("aos-calm", false), paused: false, info: null };
   if (!S.voter) { S.voter = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); store.set("aos-voter", S.voter); } // one vote per year per browser; voting again changes it
   const SAVE = () => S.mode === "save";
-  S.picks = store.get(KK("aos-picks"), {});
+  // songs that were renamed after people saved them: keep their pick
+  const RENAMED = { "11010-ichiban-no-takaramono-yui-final-ver-girls-dead-monster-feat-lisa": "11010-ichiban-no-takaramono-girls-dead-monster-karuta" };
+  function loadPicks() { const p = store.get(KK("aos-picks"), {}); let ch = false;
+    for (const v of Object.values(p)) { if (v && RENAMED[v.id]) { v.id = RENAMED[v.id]; ch = true; } if (v && v.ids) v.ids = v.ids.map((i) => RENAMED[i] || i); }
+    if (ch) store.set(KK("aos-picks"), p); return p; }
+  S.picks = loadPicks();
   // settings: clipMs = how long each opening plays on the first listen; countdown = 3-2-1 before it starts; calm = fewer animations
   const plainAudio = new Audio();
   plainAudio.preload = "auto";
@@ -296,7 +301,7 @@
   async function renderTitle() {
     stopAudio(); closeModal(true); S.phase = "title"; show("title"); clearTimeout(S.menuPoll);
     const info = await fetchYears(); if (S.phase !== "title") return;
-    const picked = YRS().filter((y) => S.picks[y]);
+    const picked = YRS().filter((y) => pickedSong(y));
     const played = SAVE() ? [] : Object.entries(S.scores).filter(([y]) => YRS().includes(+y));
     const avg = played.length ? Math.round(played.reduce((a, [, v]) => a + v, 0) / played.length) : null;
     const tops = played.filter(([, v]) => v >= 95).length;
@@ -306,7 +311,7 @@
     $("#modeSwitch").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mode === S.mode));
     const ks = $("#kindSwitch"); if (ks) { ks.hidden = !SAVE() || !(AOS.edYears && AOS.edYears.length); ks.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.kind)); }
     $("#modeNote").textContent = SAVE() ? `Save your favourite of each year's 10 most streamed ${W()}, then see what everyone else picked` : S.mode === "songs" ? "Each year's 10 most streamed anime openings" : "Openings from each year's 10 most popular anime";
-    $("#mainMenu [data-act=ult]").hidden = !(SAVE() && allPicked());
+    $("#mainMenu [data-act=ult]").hidden = !(SAVE() && allPicked()); $("#mainMenu [data-act=recap]").hidden = !(SAVE() && allPicked());
     const ry = resumeYear(), rb = $("#mainMenu [data-act=resume]");
     rb.hidden = ry == null; if (ry != null) { rb.dataset.y = ry; $("#resumeSub").textContent = `Continue from ${L(ry)}`; }
     $("#mainMenu [data-act=play]").classList.toggle("primary", ry == null);
@@ -320,7 +325,7 @@
     if (S.phase === "menu") renderMenu(); if (S.phase === "title") renderTitle();
   }
   // Resume: back to the year you were on when you left (or the next one you have not finished), per game mode
-  const doneYear = (y) => (SAVE() ? !!S.picks[y] : !!S.history[y]);
+  const doneYear = (y) => (SAVE() ? !!pickedSong(y) : !!S.history[y]);
   function resumeYear() {
     const ys = YRS(), last = (store.get("aos-last", {}) || {})[KK(S.mode)];
     if (!ys.some(doneYear) && !ys.includes(last)) return null; // nothing started yet: Play is the way in
@@ -333,7 +338,7 @@
   async function randomYear() {
     const info = S.info || (await fetchYears());
     const ready = info.years.filter((y) => y.ready).map((y) => y.year); if (!ready.length) return toast("No years are ready yet.");
-    const fresh = ready.filter((y) => (SAVE() ? !S.picks[y] : S.scores[y] == null)), pool = fresh.length ? fresh : ready;
+    const fresh = ready.filter((y) => (SAVE() ? !pickedSong(y) : S.scores[y] == null)), pool = fresh.length ? fresh : ready;
     openYear(pool[Math.floor(Math.random() * pool.length)]);
   }
 
@@ -343,12 +348,16 @@
     const info = await fetchYears(); if (S.phase !== "menu") return;
     const decades = {}; info.years.forEach((y) => (decades[Math.floor(L(y.year) / 10) * 10] ||= []).push(y));
     let k = 0;
-    $("#years").innerHTML = Object.entries(decades).map(([d, ys]) => `<section class="decade"><h3>${d}s</h3><div class="years" role="list">` + ys.map((y) => { const sc = SAVE() ? null : S.scores[y.year], pk = SAVE() && S.picks[y.year], pks = pk && AOS.list(y.year).find((x) => x.id === pk.id);
+    $("#years").innerHTML = Object.entries(decades).map(([d, ys]) => `<section class="decade"><h3>${d}s</h3><div class="years${SAVE() ? " ycards" : ""}" role="list">` + ys.map((y) => { const sc = SAVE() ? null : S.scores[y.year], pks = SAVE() && pickedSong(y.year), pk = pks && S.picks[y.year];
       const sub = pk ? "saved: " + esc(pks ? pks.title : "?") : y.ready ? (sc != null ? "best " + sc + "/100" : "") : (info.fetching || []).includes(y.year) ? `fetching ${(info.progress || {})[y.year] || 0}/${y.count}…` : "numbers pending";
+      if (SAVE()) return `<button class="year-btn ycard ${pk ? "done" : "todo"}" style="--k:${k++}" data-y="${y.year}" ${y.ready ? "" : "disabled"} role="listitem"><div class="ry">${L(y.year)}</div>` + // looks like the recap tiles
+        `<div class="rart">${pks ? `<img src="${esc(pks.cover || pks.mal || "")}" alt="" referrerpolicy="no-referrer" loading="lazy">` : `<span class="rq">?</span>`}</div>` +
+        (pks ? `<b>${esc(pks.title)}</b><span>${esc(pks.artist)}</span><small>${esc(pks.anime)}</small>` : `<b>Not picked yet</b><small>Listen and save one</small>`) + `</button>`;
       return `<button class="year-btn ${sc != null || pk ? "done" : ""}" style="--k:${k++}" data-y="${y.year}" ${y.ready ? "" : "disabled"} role="listitem">${L(y.year)}<small>${sub}</small>` +
         (sc != null ? `<span class="grade ${grade(sc)}">${grade(sc)}</span><span class="meter" style="width:${sc}%"></span>` : "") + `</button>`; }).join("") + `</div></section>`).join("");
-    const played = info.years.filter((y) => (SAVE() ? S.picks[y.year] : S.scores[y.year] != null)).length;
-    $("#yearsSummary").innerHTML = `${played} of ${info.years.length} ${SAVE() ? "picked" : "played"}` + (SAVE() && played ? ` <button class="btn ghost danger small" id="yearsReset">Reset picks</button>` : "");
+    const played = info.years.filter((y) => (SAVE() ? pickedSong(y.year) : S.scores[y.year] != null)).length;
+    $("#yearsSummary").innerHTML = `${played} of ${info.years.length} ${SAVE() ? "picked" : "played"}` + (SAVE() && allPicked() ? ` <button class="btn primary small" id="yearsRecap">Recap</button> <button class="btn ghost small" id="yearsUlt">Ultimate ♛</button>` : "") +
+      (SAVE() && played ? ` <button class="btn ghost danger small" id="yearsReset">Reset picks</button>` : "");
     // while the server is still collecting numbers, refresh every few seconds so years unlock by themselves
     clearTimeout(S.menuPoll);
     if ((info.fetching || []).length || info.years.some((y) => !y.ready && !info.help)) S.menuPoll = setTimeout(() => { if (S.phase === "menu") renderMenu(); }, (info.fetching || []).length ? 3000 : 15000);
@@ -806,7 +815,7 @@
     reveal(h.res, true);
     S.songs.forEach((x) => lookup(x).then((hit) => { if (S.year === year && hit) { x.preview = hit.preview; x.yt = hit.yt || x.yt; if (x.yt && !x.preview && !x.start) x.start = 12; } })); // so ▶ works
   }
-  const openOrResults = (year) => (SAVE() ? (S.picks[year] ? showPicked(year) : openYear(year)) : S.history[year] ? showSaved(year) : openYear(year));
+  const openOrResults = (year) => (SAVE() ? (pickedSong(year) ? showPicked(year) : openYear(year)) : S.history[year] ? showSaved(year) : openYear(year));
 
   // ---------- stats page ----------
   function renderStats() {
@@ -846,7 +855,7 @@
   }
 
   async function renderPickStats() {
-    const ys = YRS(), picked = ys.filter((y) => S.picks[y]);
+    const ys = YRS(), picked = ys.filter((y) => pickedSong(y));
     $("#statsSub").textContent = `Save one song · ${picked.length} of ${ys.length} years picked`;
     if (!picked.length) { $("#statsBody").innerHTML = `<p class="empty">Save a song from a year and your picks show up here.</p>`; return; }
     let all = {}; try { const r = await fetch("/api/votes"); if (r.ok) all = (await r.json()).years || {}; } catch {}
@@ -882,15 +891,15 @@
   // ---------- events ----------
   $("#years").addEventListener("click", (e) => { const b = e.target.closest("[data-y]"); if (b && !b.disabled) (SAVE() ? openOrResults : openYear)(+b.dataset.y); });
   $("#toTitle").addEventListener("click", renderTitle);
-  $("#yearsSummary").addEventListener("click", (e) => { if (e.target.id === "yearsReset") resetPicks(e.target); });
+  $("#yearsSummary").addEventListener("click", (e) => { if (e.target.id === "yearsReset") resetPicks(e.target); if (e.target.id === "yearsRecap") renderRecap(); if (e.target.id === "yearsUlt") renderDone(); });
   $("#menuBtn").addEventListener("click", pauseMenu);
-  const mmAct = { resume: () => { const y = +$("#mainMenu [data-act=resume]").dataset.y; if (y) openYear(y); }, play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
+  const mmAct = { resume: () => { const y = +$("#mainMenu [data-act=resume]").dataset.y; if (y) openYear(y); }, play: () => playFromStart(), choose: renderMenu, ult: () => renderDone(), recap: () => renderRecap(), random: randomYear, how: () => howPanel(), settings: () => settingsPanel(), stats: renderStats };
   $("#statsBack").addEventListener("click", renderTitle);
   $("#modeSwitch").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (!b || b.disabled || b.dataset.mode === S.mode) return;
     if (b.dataset.mode !== "anime" && !(AOS.songYears && AOS.songYears.length)) return toast("Most streamed songs mode is still being built.");
     S.mode = b.dataset.mode; store.set("aos-mode", S.mode); renderTitle(); });
   const kindSw = $("#kindSwitch"); if (kindSw) kindSw.addEventListener("click", (e) => { const b = e.target.closest("[data-kind]"); if (!b || b.dataset.kind === S.kind) return;
-    S.kind = b.dataset.kind; store.set("aos-kind", S.kind); S.picks = store.get(KK("aos-picks"), {}); renderTitle(); });
+    S.kind = b.dataset.kind; store.set("aos-kind", S.kind); S.picks = loadPicks(); renderTitle(); });
   $("#statsBody").addEventListener("click", (e) => { const b = e.target.closest("[data-sy]"); if (b) (SAVE() ? showPicked : showSaved)(+b.dataset.sy); });
   $("#mainMenu").addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) mmAct[b.dataset.act](); });
   $("#mainMenu").addEventListener("mouseover", (e) => { const b = e.target.closest(".mm"); if (b) selectMM([...b.parentElement.children].indexOf(b)); });

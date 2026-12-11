@@ -91,6 +91,19 @@ body.calm .logo-main { animation: none; background-position: 40% 0; }
 .year-btn:hover:not(:disabled)::before { transform: translateX(100%); }
 .year-btn:disabled { opacity: .4; cursor: default; }
 .year-btn.done { border-color: var(--line-strong); }
+/* Save one song: year boxes look like the recap tiles */
+.years.ycards { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.year-btn.ycard { display: flex; flex-direction: column; gap: 3px; padding: 8px; text-align: left; font-family: var(--body); font-weight: 400; font-size: 14px; }
+.ycard .ry { font-family: var(--display); font-size: 22px; letter-spacing: .08em; color: #ffd75e; text-align: center; }
+.ycard .rart { aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: #000; margin-bottom: 4px; display: grid; place-items: center; }
+.ycard .rart img { width: 100%; height: 100%; object-fit: cover; }
+.ycard .rq { font-family: var(--display); font-size: 56px; color: var(--dim); opacity: .5; }
+.ycard.todo .rart { background: rgba(255, 255, 255, .03); border: 1px dashed var(--line-strong); }
+.ycard.todo .ry { color: var(--accent); }
+.ycard b, .ycard span, .ycard small { overflow-wrap: anywhere; }
+.ycard b { font-size: 14px; font-weight: 700; } .ycard span { font-size: 12px; color: var(--accent2); } .ycard small { font-size: 11px; color: var(--dim); margin: 0; letter-spacing: 0; }
+.ycard.todo b { color: var(--dim); }
+#yearsSummary .btn.small { margin-left: 4px; }
 .grade { position: absolute; top: 8px; right: 9px; font-family: var(--display); font-size: 18px; line-height: 1; padding: 3px 7px 2px; border-radius: 7px; background: rgba(124, 200, 255, .16); color: var(--accent2); letter-spacing: .04em; }
 .grade.S { background: linear-gradient(135deg, #fff4b8, #ffcf5a); color: #3a2600; box-shadow: 0 0 12px rgba(255, 210, 90, .5); }
 .grade.A { background: linear-gradient(135deg, #b9f5d6, #5be3a0); color: #032414; }
