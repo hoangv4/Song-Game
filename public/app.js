@@ -373,12 +373,12 @@
     S.paused = true;
     const what = { loading: "loading songs", ready: "ready to start", listen: "listening", rank: "ranking", reveal: "results" }[S.phase] || "";
     openModal(`<h2 id="modalTitle">Paused</h2><p class="sub">${L(S.year)} · ${what}</p><div class="stack">
-      <button class="mm primary" data-p="resume"><i class="ms">play_arrow</i><span>Resume</span></button>
-      <button class="mm" data-p="restart"><i class="ms">restart_alt</i><span>Restart ${L(S.year)}</span></button>
-      <button class="mm" data-p="years"><i class="ms">grid_view</i><span>Choose another year</span></button>
-      <button class="mm" data-p="settings"><i class="ms">settings</i><span>Settings</span></button>
-      <button class="mm" data-p="how"><i class="ms">help</i><span>How to play</span></button>
-      <button class="mm" data-p="title"><i class="ms">home</i><span>Main menu</span></button></div>`, () => { S.paused = false; });
+      <button class="mm primary" data-p="resume"><i>▶</i><span>Resume</span></button>
+      <button class="mm" data-p="restart"><i>↺</i><span>Restart ${L(S.year)}</span></button>
+      <button class="mm" data-p="years"><i>▦</i><span>Choose another year</span></button>
+      <button class="mm" data-p="settings"><i>⚙</i><span>Settings</span></button>
+      <button class="mm" data-p="how"><i>?</i><span>How to play</span></button>
+      <button class="mm" data-p="title"><i>⌂</i><span>Main menu</span></button></div>`, () => { S.paused = false; });
   }
   function settingsPanel(back) {
     const seg = [5000, 10000, 15000, 20000].map((ms) => `<button data-clip="${ms}" class="${S.clipMs === ms ? "on" : ""}">${ms / 1000}s</button>`).join("");
@@ -571,10 +571,10 @@
     ultScreen(`<div class="ult-head"><h2 class="ult-title">${fresh ? "Every year saved!" : "Ultimate Last One"}</h2>
       <p class="ult-sub">You saved one ${W(1)} from each of the ${ULT_YEARS().length} years.</p></div>
       <nav class="main-menu ult-menu">
-        <button class="mm" data-u="recap"><i class="ms">grid_view</i><span>Recap<small>The song you saved from every year</small></span></button>
-        <button class="mm primary" data-u="start"><i class="ms">trophy</i><span>Ultimate Last One<small>Keep one of two until only your best song is left</small></span></button>
-        ${lastRun() ? `<button class="mm" data-u="results"><i class="ms">star</i><span>Your results<small>Your top songs, share them, see who you match with</small></span></button>` : ""}
-        <button class="mm" data-u="menu"><i class="ms">home</i><span>Return to menu<small>Back to the main menu</small></span></button>
+        <button class="mm" data-u="recap"><i>☰</i><span>Recap<small>The song you saved from every year</small></span></button>
+        <button class="mm primary" data-u="start"><i>♛</i><span>Ultimate Last One<small>Keep one of two until only your best song is left</small></span></button>
+        ${lastRun() ? `<button class="mm" data-u="results"><i>★</i><span>Your results<small>Your top songs, share them, see who you match with</small></span></button>` : ""}
+        <button class="mm" data-u="menu"><i>⌂</i><span>Return to menu<small>Back to the main menu</small></span></button>
       </nav>`);
     if (fresh && !S.calm) confetti(90);
   }
