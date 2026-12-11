@@ -285,7 +285,7 @@
 
   async function fetchYears() {
     let info = { demo: false, years: YRS().map((y) => ({ year: y, ready: true, count: Math.min(10, AOS.list(y).length) })) };
-    try { const r = await fetch("/api/years?mode=" + (SONGY() ? "songs" : S.mode)); if (r.ok) info = await r.json(); } catch {}
+    try { const r = await fetch("/api/years?mode=" + (ED() ? "endings" : SONGY() ? "songs" : S.mode)); if (r.ok) info = await r.json(); } catch {}
     if (SAVE()) info.years.forEach((y) => (y.ready = true)); // picking needs no stream numbers
     S.info = info; S.demo = info.demo;
     $("#demoBanner").hidden = !info.demo; $("#helpBanner").hidden = !info.help; $("#helpBanner").textContent = info.help || "";
@@ -652,7 +652,7 @@
       <div class="share-box name-box"><p>Your name</p><small>Optional. Shown to other players on "Who you match with" instead of "Anonymous player".</small>
         <form class="name-form" data-u-form="name"><input id="endName" type="text" maxlength="30" placeholder="Anonymous" value="${esc(S.name)}" autocomplete="nickname"><button class="btn primary" type="submit">Save name</button></form></div>
       <div class="share-box"><p>Share your results</p><div class="ult-actions">
-        <button class="btn primary" data-u="share">Share image</button><button class="btn ghost" data-u="download">Download image</button><button class="btn ghost" data-u="copy">Copy as text</button></div></div>
+        <button class="btn primary" data-u="share">Share image</button></div></div>
       <div class="ult-actions"><button class="btn primary" data-u="matches">Who you match with →</button><button class="btn ghost" data-u="restart">Play again</button><button class="btn ghost" data-u="menu">Main menu</button></div>`);
   }
   const siteUrl = () => location.origin + location.pathname.replace(/index\.html$/, "");
