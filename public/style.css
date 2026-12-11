@@ -333,7 +333,7 @@ button.yb { cursor: pointer; } button.yb:hover { background: rgba(124, 200, 255,
 .mode-switch button small { margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11px; letter-spacing: .1em; vertical-align: 2px; }
 .mode-note { margin: 0; color: var(--dim); font-size: 13px; }
 /* "Save one song": openings or endings */
-.kind-switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+.kind-switch { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); position: relative; z-index: 3; }
 .kind-switch[hidden] { display: none; }
 .kind-switch button { border: 0; background: transparent; color: var(--dim); font-family: var(--display); font-size: 15px; letter-spacing: .12em; padding: 6px 18px 4px; border-radius: 999px; cursor: pointer; transition: background .25s, color .25s; }
 .kind-switch button.on { background: rgba(255, 215, 94, .16); color: #ffd75e; box-shadow: inset 0 0 0 1px rgba(255, 215, 94, .45); }
